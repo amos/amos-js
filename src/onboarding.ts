@@ -31,10 +31,11 @@ export type OnboardingUiOptions = {
   /**
    * Create the application with your server's
    * `POST /legal_entity_applications`, using `application` as the body: the
-   * legal name and type from the start screen. Required when there is no
-   * `applicationId`. Resolve with the API's 422 `errors` to show them on
-   * the form. `organization` is what the applicant chose there (public
-   * name, organization type, sub-category), for your own records.
+   * legal name and entity type from the start screen. Required when there
+   * is no `applicationId`. Resolve with the API's 422 `errors` to show them
+   * on the form. `organization` is what the applicant chose there (name,
+   * organization type, category), for your own records; it is `undefined`
+   * for a government agency.
    */
   createApplication?: (
     application: OnboardingCreateApplicationInput,

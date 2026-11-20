@@ -943,8 +943,9 @@ export type OnboardingApplicationState =
 
 /**
  * What the onboarding form's start screen sends before an application
- * exists: the legal name, plus the entity and ownership type the organization
- * type implies (when it implies one). An application can be created this
+ * exists: the legal name, plus the entity type the applicant's choices
+ * settle and the ownership type that follows from it (when either is
+ * settled). An application can be created this
  * incomplete; the rest, the EIN included, goes from the iframe to Amos.
  * Passed to `createApplication` when the form starts without an
  * `applicationId`.
@@ -952,7 +953,11 @@ export type OnboardingApplicationState =
 export type OnboardingCreateApplicationInput =
   components["schemas"]["CreateLegalEntityApplicationInput"];
 
-/** The kind of organization the applicant picks on the start screen. */
+/**
+ * The kind of organization, as read off the category the applicant picks on
+ * the start screen. The start screen itself asks nonprofit, for-profit
+ * business or government agency; an agency has no type here.
+ */
 export type OnboardingOrganizationType =
   | "political"
   | "nonprofit"
@@ -966,12 +971,13 @@ export type OnboardingOrganizationType =
  * argument, for platforms that keep their own record of the account.
  */
 export type OnboardingOrganization = {
-  /** The public name. The legal name when the applicant gave no other. */
+  /** The public name. On the start screen, the legal name. */
   doingBusinessAs: string;
   organizationType: OnboardingOrganizationType;
   /**
-   * The sub-category, which becomes the payments profile's
-   * `business_category`. A vendor has none to choose and gets `vendor`.
+   * The category, which becomes the merchant application's
+   * `business_category`. A for-profit business has none to choose and gets
+   * `vendor`.
    */
   businessCategory: components["schemas"]["MerchantBusinessCategoryType"];
 };

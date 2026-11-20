@@ -977,10 +977,11 @@ export type AmosOnboardingOptions = {
   /**
    * Create the application with your server's
    * `POST /legal_entity_applications`, using `application` as the body: the
-   * legal name and type from the start screen. Required when there is no
-   * `applicationId`. Resolve with the API's 422 `errors` to show them on
-   * the form. `organization` is what the applicant chose there (public
-   * name, organization type, sub-category), for your own records.
+   * legal name and entity type from the start screen. Required when there
+   * is no `applicationId`. Resolve with the API's 422 `errors` to show them
+   * on the form. `organization` is what the applicant chose there (name,
+   * organization type, category), for your own records; it is `undefined`
+   * for a government agency.
    */
   createApplication?: (
     application: OnboardingCreateApplicationInput,
@@ -1021,14 +1022,15 @@ export type AmosOnboardingMountController = {
 
 /**
  * Mount the onboarding form: the whole legal entity application in one
- * iframe. A new applicant names the organization and its type to start;
- * then they enter the business, payments profile, principals, payout
- * account and EIN letter, answer a short survey, and submit. If an
- * underwriter asks for more, the same form shows what is needed.
+ * iframe. A new applicant gives the legal name and the kind of organization
+ * to start; then they fill in six sections in any order (Legal Entity,
+ * Merchant, Principals, Bank Account, Supporting Documentation, Survey) and
+ * submit. If an underwriter asks for more, the same form shows what is
+ * needed.
  *
  * Every field goes from the iframe to Amos, including the survey, except the
- * start screen of a new application (name and type, no tax ID), which
- * `createApplication` sends from your server.
+ * start screen of a new application (name and entity type, no tax ID),
+ * which `createApplication` sends from your server.
  */
 export function mountAmosOnboarding(
   container: Container,
