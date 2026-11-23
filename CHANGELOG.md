@@ -1,5 +1,39 @@
 # @amos.com/amos-js
 
+## 0.14.1
+
+### Patch Changes
+
+- Fixes
+  
+  - `decodeJwt` (and so `getEmbedOrigin` and every mount function) now reads base64url tokens correctly. A token whose payload encoded to `-` or `_`, or held a non-ASCII claim, used to throw or decode as garbled text.
+  - `validateForm` only accepts the answer from its own iframe, like the other requests.
+  - A `rules` key that is not a rule property (for example `constructor`) is ignored by the host-page skeleton.
+  
+  Fewer messages to the iframe
+  
+  - `update({ appearance })` and `update({ defaultValues })` are skipped when the value equals the last one sent. Re-rendering a host component with the same values no longer makes the form reload its fonts or overwrite fields the customer already edited. If you relied on re-sending identical `defaultValues` to reset a field, call `resetForm` instead. Everything is sent again whenever the iframe reloads.
+  - The Apple Pay and Google Pay buttons push the amount, merchant name and button options only when they change.
+  
+  Bank form: instant verification only
+  
+  - The bank account payment method form no longer keeps a Plaid micro-deposit verification pending. Amos only issues instant-verification Link sessions for this form, so that path could not be reached. A bank that Plaid returns as pending, failed or expired now shows "This bank account could not be verified" and lets the customer connect another one.
+  - Deprecated, and ignored: the `plaidVerificationId` option. Deprecated, and never set: `bankVerification` on `onValidityChange`. Deprecated types: `BankVerificationState`, `BankVerificationStatus`, `BankVerificationConfirmError`, `PlaidConfirmCredentials`, `BANK_VERIFICATION_CONFIRM_ERRORS`, `isBankVerificationConfirmError`. They will be removed in the next breaking release. `mountAmosExternalBankAccountForm` is unchanged and still supports micro-deposits.
+  
+  Deprecations
+  
+  - These internals are still exported from the package root but are deprecated there, and will leave it in the next breaking release: the font constants (`DEFAULT_FONTS`, `DEFAULT_FONT_CSS_SRC`, `DEFAULT_FONT_FAMILY`, `SYSTEM_FONT_FAMILY`), the skeleton builders (`createPaymentMethodFormSkeleton`, `createWalletButtonSkeleton`, `ensureSkeletonStyles`, `resolveWalletButtonSkeletonBorderRadius`, `SKELETON_STYLES`, `skeletonRulesToCss`, `SKELETON_REVEAL_TIMEOUT_MS` and their types), `sendParentReadyMessage`, `iframeNameFromMessage`, and the Plaid plumbing (`loadPlaidScript`, `mountPlaidEmbeddedLink`, `linkedBankLabelFromMetadata`, `majorAmountToMinorUnits`, `plaidLinkOutcome`, `plaidVerificationStatusFromMetadata`, `isPendingBankVerificationStatus`, `PENDING_BANK_VERIFICATION_STATUSES` and their types).
+  - Adds the `@amos.com/amos-js/internal` entry, which Amos's own packages use for those building blocks. It is not covered by semver.
+  
+  Additions
+  
+  - `THEME_VARIABLES` and `ONBOARDING_THEME_VARIABLES`: the theme variable names as arrays. `ThemeVariable` and `OnboardingThemeVariable` are derived from them.
+  - The package is marked `"sideEffects": false`.
+  
+  Behaviour note (every SDK version)
+  
+  - The Amos iframe no longer links a `fonts[].cssSrc` stylesheet. It fetches it and uses only its `@font-face` rules; `@import` and all other rules are ignored. The stylesheet's host must send `Access-Control-Allow-Origin` (Google Fonts does), otherwise the form keeps its fallback font. This is a change in the iframe, so it applies to every SDK version, not only this release.
+
 ## 0.14.0
 
 ### Minor Changes
