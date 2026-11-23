@@ -174,12 +174,6 @@ export const PENDING_BANK_VERIFICATION_STATUSES = [
 export type PendingBankVerificationStatus =
   (typeof PENDING_BANK_VERIFICATION_STATUSES)[number];
 
-const CHARGEABLE_BANK_VERIFICATION_STATUSES = [
-  "manually_verified",
-  "automatically_verified",
-  "database_matched",
-];
-
 export type PlaidLinkOutcome = "ready" | "pending" | "failed";
 
 export function plaidVerificationStatusFromMetadata(
@@ -215,9 +209,6 @@ export function plaidLinkOutcome(status: string | undefined): PlaidLinkOutcome {
   }
   if (status === "verification_failed" || status === "verification_expired") {
     return "failed";
-  }
-  if (CHARGEABLE_BANK_VERIFICATION_STATUSES.includes(status)) {
-    return "ready";
   }
   return "ready";
 }

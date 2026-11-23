@@ -1,12 +1,6 @@
 /// <reference types="googlepay" />
 
-export {
-  appearanceWithDefaults,
-  DEFAULT_FONT_CSS_SRC,
-  DEFAULT_FONT_FAMILY,
-  DEFAULT_FONTS,
-  SYSTEM_FONT_FAMILY,
-} from "./appearance-defaults";
+export { appearanceWithDefaults } from "./appearance-defaults";
 export type {
   ApplePayButtonController,
   ApplePayButtonListenerOptions,
@@ -16,27 +10,45 @@ export {
   getApplePayButtonInitialHeight,
   getApplePayButtonSrc,
 } from "./apple-pay";
+export type {
+  MountPlaidEmbeddedLinkInput,
+  PaymentMethodFormSkeleton,
+  PaymentMethodFormSkeletonKind,
+  PaymentMethodFormSkeletonOptions,
+  PendingBankVerificationStatus,
+  PlaidLinkOutcome,
+  WalletButtonSkeleton,
+  WalletButtonSkeletonOptions,
+} from "./deprecated";
+export {
+  createPaymentMethodFormSkeleton,
+  createWalletButtonSkeleton,
+  DEFAULT_FONT_CSS_SRC,
+  DEFAULT_FONT_FAMILY,
+  DEFAULT_FONTS,
+  ensureSkeletonStyles,
+  iframeNameFromMessage,
+  isPendingBankVerificationStatus,
+  linkedBankLabelFromMetadata,
+  loadPlaidScript,
+  majorAmountToMinorUnits,
+  mountPlaidEmbeddedLink,
+  PENDING_BANK_VERIFICATION_STATUSES,
+  plaidLinkOutcome,
+  plaidVerificationStatusFromMetadata,
+  resolveWalletButtonSkeletonBorderRadius,
+  SKELETON_REVEAL_TIMEOUT_MS,
+  SKELETON_STYLES,
+  SYSTEM_FONT_FAMILY,
+  sendParentReadyMessage,
+  skeletonRulesToCss,
+} from "./deprecated";
 export type { ExternalBankAccountStateEvent } from "./external-bank-account";
 export {
   confirmExternalBankAccountIntent,
   getExternalBankAccountFormSrc,
   refreshExternalBankAccountIntent,
 } from "./external-bank-account";
-export type {
-  PaymentMethodFormSkeleton,
-  PaymentMethodFormSkeletonKind,
-  PaymentMethodFormSkeletonOptions,
-  WalletButtonSkeleton,
-  WalletButtonSkeletonOptions,
-} from "./form-skeleton";
-export {
-  createPaymentMethodFormSkeleton,
-  createWalletButtonSkeleton,
-  ensureSkeletonStyles,
-  resolveWalletButtonSkeletonBorderRadius,
-  SKELETON_STYLES,
-  skeletonRulesToCss,
-} from "./form-skeleton";
 export type {
   FormattedGooglePayPaymentData,
   GooglePayButtonController,
@@ -48,10 +60,7 @@ export {
   getGooglePayButtonInitialHeight,
   getGooglePayButtonSrc,
 } from "./google-pay";
-export {
-  iframeNameFromMessage,
-  isMessageFromEmbedIframe,
-} from "./iframe-message";
+export { isMessageFromEmbedIframe } from "./iframe-message";
 export { decodeJwt, getEmbedOrigin } from "./jwt";
 export {
   confirmPayment,
@@ -59,7 +68,6 @@ export {
   focusField,
   resetForm,
   sendConfirmationResult,
-  sendParentReadyMessage,
   updateAmount,
   updateAppearance,
   updateApplePayButton,
@@ -90,7 +98,6 @@ export {
   mountAmosGooglePayButton,
   mountAmosOnboarding,
   PAYMENT_IFRAME_SANDBOX,
-  SKELETON_REVEAL_TIMEOUT_MS,
   WALLET_IFRAME_SANDBOX,
 } from "./mount";
 export { getOnboardingFormSrc, refreshOnboarding } from "./onboarding";
@@ -108,25 +115,14 @@ export {
   getCreditCardFormSrc,
 } from "./payment-method-form";
 export type {
-  MountPlaidEmbeddedLinkInput,
   OpenPlaidPopupLinkInput,
-  PendingBankVerificationStatus,
   PlaidCredentials,
   PlaidLinkOnSuccessMetadata,
-  PlaidLinkOutcome,
 } from "./plaid";
 export {
   isBankVerificationEnabled,
-  isPendingBankVerificationStatus,
-  linkedBankLabelFromMetadata,
-  loadPlaidScript,
-  majorAmountToMinorUnits,
-  mountPlaidEmbeddedLink,
   openPlaidPopupLink,
-  PENDING_BANK_VERIFICATION_STATUSES,
   plaidAccountIdFromMetadata,
-  plaidLinkOutcome,
-  plaidVerificationStatusFromMetadata,
   requiresAchVerification,
   shouldShowPlaidLink,
 } from "./plaid";
@@ -187,4 +183,6 @@ export {
   createMessage,
   isBankVerificationConfirmError,
   isConfirmTimeout,
+  ONBOARDING_THEME_VARIABLES,
+  THEME_VARIABLES,
 } from "./types";

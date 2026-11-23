@@ -33,19 +33,75 @@ export function getIframeTargetOrigin(iframe: HTMLIFrameElement): string {
 }
 
 /**
+ * Post one message to the embed iframe, addressed to its own origin.
+ * Returns `false` without posting when the iframe has no window yet.
+ */
+export function post(iframe: Iframe, message: Message): boolean {
+  if (!iframe?.contentWindow) {
+    return false;
+  }
+
+  iframe.contentWindow.postMessage(
+    createMessage(message),
+    getIframeTargetOrigin(iframe),
+  );
+  return true;
+}
+
+/**
+ * Wait for the embed iframe to post a message of `type` that `matches`.
+ *
+ * Resolves with that message, or `undefined` after `timeoutMs`. Messages
+ * from any other window or origin are ignored. The listener is attached
+ * before this returns, so call it before posting the request.
+ */
+function awaitReply<TType extends Message["type"]>({
+  iframe,
+  type,
+  timeoutMs,
+  matches = () => true,
+}: {
+  iframe: Iframe;
+  type: TType;
+  timeoutMs: number;
+  matches?: (message: Extract<Message, { type: TType }>) => boolean;
+}): Promise<Extract<Message, { type: TType }> | undefined> {
+  function isReply(
+    message: Message,
+  ): message is Extract<Message, { type: TType }> {
+    return message.type === type;
+  }
+
+  return new Promise((resolve) => {
+    const timeoutId = setTimeout(() => {
+      window.removeEventListener("message", handleMessage);
+      resolve(undefined);
+    }, timeoutMs);
+
+    function handleMessage(event: MessageEvent<Message>) {
+      if (!iframe || !isMessageFromEmbedIframe(event, iframe)) {
+        return;
+      }
+      const message = event.data;
+      if (!isReply(message) || !matches(message)) {
+        return;
+      }
+      window.removeEventListener("message", handleMessage);
+      clearTimeout(timeoutId);
+      resolve(message);
+    }
+
+    window.addEventListener("message", handleMessage);
+  });
+}
+
+/**
  * Notify the embedded iframe that the host page is ready to receive
  * messages. The SDK calls this internally after receiving an
  * `IFRAME_READY` event from the iframe.
  */
 export function sendParentReadyMessage(iframe: Iframe): void {
-  if (!iframe?.contentWindow) {
-    return;
-  }
-
-  iframe.contentWindow.postMessage(
-    createMessage({ type: "PARENT_ACKNOWLEDGED_IFRAME_READY" }),
-    getIframeTargetOrigin(iframe),
-  );
+  post(iframe, { type: "PARENT_ACKNOWLEDGED_IFRAME_READY" });
 }
 
 /**
@@ -67,14 +123,7 @@ export function updateAppearance({
   iframe: Iframe;
   appearance?: Appearance;
 }): void {
-  if (!iframe?.contentWindow) {
-    return;
-  }
-
-  iframe.contentWindow.postMessage(
-    createMessage({ type: "UPDATE_APPEARANCE", appearance }),
-    getIframeTargetOrigin(iframe),
-  );
+  post(iframe, { type: "UPDATE_APPEARANCE", appearance });
 }
 
 /**
@@ -90,14 +139,7 @@ export function updateDefaultValues({
   iframe: Iframe;
   defaultValues?: PaymentMethodFormDefaultValues;
 }): void {
-  if (!iframe?.contentWindow) {
-    return;
-  }
-
-  iframe.contentWindow.postMessage(
-    createMessage({ type: "UPDATE_DEFAULT_VALUES", defaultValues }),
-    getIframeTargetOrigin(iframe),
-  );
+  post(iframe, { type: "UPDATE_DEFAULT_VALUES", defaultValues });
 }
 
 /**
@@ -116,19 +158,13 @@ export function focusField({
   iframe: Iframe;
   field: PaymentMethodFormField;
 }): void {
-  if (!iframe?.contentWindow) {
-    return;
-  }
   // Same branch as validateForm: the routing/account iframe is hidden
   // behind Plaid, and focusing it steals input from Institution Search.
   if (getBankPlaidSession(iframe)?.requiresVerification) {
     return;
   }
 
-  iframe.contentWindow.postMessage(
-    createMessage({ type: "FOCUS_FIELD", field }),
-    getIframeTargetOrigin(iframe),
-  );
+  post(iframe, { type: "FOCUS_FIELD", field });
 }
 
 /**
@@ -148,20 +184,13 @@ export function updateApplePayButton({
   phoneRequired?: boolean;
   shippingAddressRequired?: boolean;
 }): void {
-  if (!iframe?.contentWindow) {
-    return;
-  }
-
-  iframe.contentWindow.postMessage(
-    createMessage({
-      type: "UPDATE_APPLE_PAY_BUTTON",
-      height,
-      props,
-      phoneRequired,
-      shippingAddressRequired,
-    }),
-    getIframeTargetOrigin(iframe),
-  );
+  post(iframe, {
+    type: "UPDATE_APPLE_PAY_BUTTON",
+    height,
+    props,
+    phoneRequired,
+    shippingAddressRequired,
+  });
 }
 
 /**
@@ -181,20 +210,13 @@ export function updateGooglePayButton({
   phoneRequired?: boolean;
   shippingAddressRequired?: boolean;
 }): void {
-  if (!iframe?.contentWindow) {
-    return;
-  }
-
-  iframe.contentWindow.postMessage(
-    createMessage({
-      type: "UPDATE_GOOGLE_PAY_BUTTON",
-      height,
-      props,
-      phoneRequired,
-      shippingAddressRequired,
-    }),
-    getIframeTargetOrigin(iframe),
-  );
+  post(iframe, {
+    type: "UPDATE_GOOGLE_PAY_BUTTON",
+    height,
+    props,
+    phoneRequired,
+    shippingAddressRequired,
+  });
 }
 
 /**
@@ -208,14 +230,7 @@ export function updateAmount({
   iframe: Iframe;
   amount: string;
 }): void {
-  if (!iframe?.contentWindow) {
-    return;
-  }
-
-  iframe.contentWindow.postMessage(
-    createMessage({ type: "UPDATE_AMOUNT", amount }),
-    getIframeTargetOrigin(iframe),
-  );
+  post(iframe, { type: "UPDATE_AMOUNT", amount });
 }
 
 /**
@@ -229,15 +244,10 @@ export function updateMerchantName({
   iframe: Iframe;
   merchantName: string;
 }): void {
-  if (!iframe?.contentWindow) {
-    return;
-  }
-
-  iframe.contentWindow.postMessage(
-    createMessage({ type: "UPDATE_MERCHANT_NAME", merchantName }),
-    getIframeTargetOrigin(iframe),
-  );
+  post(iframe, { type: "UPDATE_MERCHANT_NAME", merchantName });
 }
+
+const VALIDATE_FORM_TIMEOUT_MS = 5000;
 
 /**
  * Ask the embedded credit-card or bank-account iframe form to validate
@@ -253,33 +263,15 @@ export function validateForm({ iframe }: { iframe: Iframe }): Promise<boolean> {
   }
 
   const requestId = randomRequestId();
-
-  return new Promise((resolve) => {
-    if (iframe?.contentWindow) {
-      iframe.contentWindow.postMessage(
-        createMessage({ type: "VALIDATE_FORM", requestId }),
-        getIframeTargetOrigin(iframe),
-      );
-    }
-
-    const timeoutId = setTimeout(() => {
-      window.removeEventListener("message", handleMessage);
-      resolve(false);
-    }, 5000);
-
-    function handleMessage(event: MessageEvent<Message>) {
-      if (
-        event.data.type === "VALIDATE_FORM" &&
-        event.data.requestId === requestId
-      ) {
-        window.removeEventListener("message", handleMessage);
-        clearTimeout(timeoutId);
-        resolve(event.data.isValid ?? false);
-      }
-    }
-
-    window.addEventListener("message", handleMessage);
+  const reply = awaitReply({
+    iframe,
+    type: "VALIDATE_FORM",
+    timeoutMs: VALIDATE_FORM_TIMEOUT_MS,
+    matches: (message) => message.requestId === requestId,
   });
+  post(iframe, { type: "VALIDATE_FORM", requestId });
+
+  return reply.then((message) => message?.isValid ?? false);
 }
 
 const PLAID_LINK_TOKEN_TIMEOUT_MS = 10_000;
@@ -290,167 +282,30 @@ const PLAID_LINK_TOKEN_TIMEOUT_MS = 10_000;
  */
 export function requestPlaidLinkToken({
   iframe,
-  plaidBankVerificationId,
 }: {
   iframe: Iframe;
-  plaidBankVerificationId?: string;
 }): Promise<string> {
+  if (!iframe?.contentWindow) {
+    return Promise.reject(new Error("Bank form is not ready."));
+  }
+
   const requestId = randomRequestId();
-
-  return new Promise((resolve, reject) => {
-    if (!iframe?.contentWindow) {
-      reject(new Error("Bank form is not ready."));
-      return;
-    }
-
-    const contentWindow = iframe.contentWindow;
-    contentWindow.postMessage(
-      createMessage({
-        type: "CREATE_PLAID_LINK_TOKEN",
-        requestId,
-        ...(plaidBankVerificationId ? { plaidBankVerificationId } : {}),
-      }),
-      getIframeTargetOrigin(iframe),
-    );
-
-    const timeoutId = setTimeout(() => {
-      window.removeEventListener("message", handleMessage);
-      reject(new Error("Timed out waiting for Plaid Link token."));
-    }, PLAID_LINK_TOKEN_TIMEOUT_MS);
-
-    function handleMessage(event: MessageEvent<Message>) {
-      if (!iframe || !isMessageFromEmbedIframe(event, iframe)) {
-        return;
-      }
-      if (
-        event.data.type !== "PLAID_LINK_TOKEN" ||
-        event.data.requestId !== requestId
-      ) {
-        return;
-      }
-      window.removeEventListener("message", handleMessage);
-      clearTimeout(timeoutId);
-      if (event.data.link_token) {
-        resolve(event.data.link_token);
-        return;
-      }
-      reject(
-        new Error(event.data.error ?? "Could not create Plaid Link token."),
-      );
-    }
-
-    window.addEventListener("message", handleMessage);
-  });
-}
-
-export type RegisteredPlaidBankVerification = {
-  id: string;
-  status?: string;
-  institutionName?: string;
-  mask?: string;
-};
-
-function requestPlaidBankVerification({
-  iframe,
-  message,
-}: {
-  iframe: Iframe;
-  message: Extract<
-    Message,
-    | { type: "REGISTER_PLAID_BANK_VERIFICATION" }
-    | { type: "REFRESH_PLAID_BANK_VERIFICATION" }
-  >;
-}): Promise<RegisteredPlaidBankVerification> {
-  return new Promise((resolve, reject) => {
-    if (!iframe?.contentWindow) {
-      reject(new Error("Bank form is not ready."));
-      return;
-    }
-
-    const requestId = message.requestId;
-    iframe.contentWindow.postMessage(
-      createMessage(message),
-      getIframeTargetOrigin(iframe),
-    );
-
-    const timeoutId = setTimeout(() => {
-      window.removeEventListener("message", handleMessage);
-      reject(new Error("Timed out waiting for Plaid verification."));
-    }, PLAID_LINK_TOKEN_TIMEOUT_MS);
-
-    function handleMessage(event: MessageEvent<Message>) {
-      if (!iframe || !isMessageFromEmbedIframe(event, iframe)) {
-        return;
-      }
-      if (
-        event.data.type !== "PLAID_BANK_VERIFICATION" ||
-        event.data.requestId !== requestId
-      ) {
-        return;
-      }
-      window.removeEventListener("message", handleMessage);
-      clearTimeout(timeoutId);
-      if (event.data.id) {
-        resolve({
-          id: event.data.id,
-          status: event.data.status,
-          institutionName: event.data.institutionName,
-          mask: event.data.mask,
-        });
-        return;
-      }
-      reject(
-        new Error(event.data.error ?? "Could not save Plaid verification."),
-      );
-    }
-
-    window.addEventListener("message", handleMessage);
-  });
-}
-
-export function registerPlaidBankVerification({
-  iframe,
-  publicToken,
-  accountId,
-  verificationStatus,
-  institutionName,
-  mask,
-}: {
-  iframe: Iframe;
-  publicToken: string;
-  accountId: string;
-  verificationStatus: string;
-  institutionName?: string;
-  mask?: string;
-}): Promise<RegisteredPlaidBankVerification> {
-  return requestPlaidBankVerification({
+  const reply = awaitReply({
     iframe,
-    message: {
-      type: "REGISTER_PLAID_BANK_VERIFICATION",
-      requestId: randomRequestId(),
-      publicToken,
-      accountId,
-      verificationStatus,
-      institutionName,
-      mask,
-    },
+    type: "PLAID_LINK_TOKEN",
+    timeoutMs: PLAID_LINK_TOKEN_TIMEOUT_MS,
+    matches: (message) => message.requestId === requestId,
   });
-}
+  post(iframe, { type: "CREATE_PLAID_LINK_TOKEN", requestId });
 
-export function refreshPlaidBankVerification({
-  iframe,
-  plaidBankVerificationId,
-}: {
-  iframe: Iframe;
-  plaidBankVerificationId: string;
-}): Promise<RegisteredPlaidBankVerification> {
-  return requestPlaidBankVerification({
-    iframe,
-    message: {
-      type: "REFRESH_PLAID_BANK_VERIFICATION",
-      requestId: randomRequestId(),
-      plaidBankVerificationId,
-    },
+  return reply.then((message) => {
+    if (!message) {
+      throw new Error("Timed out waiting for Plaid Link token.");
+    }
+    if (!message.link_token) {
+      throw new Error(message.error ?? "Could not create Plaid Link token.");
+    }
+    return message.link_token;
   });
 }
 
@@ -460,204 +315,98 @@ export function refreshPlaidBankVerification({
  */
 export function resetForm({ iframe }: { iframe: Iframe }): void {
   getBankPlaidSession(iframe)?.clearLinked?.();
-  resetIframeFields(iframe);
+  post(iframe, { type: "RESET_FORM" });
 }
 
-function resetIframeFields(iframe: Iframe): void {
-  if (!iframe?.contentWindow) {
-    return;
-  }
+type ConfirmationResult = Extract<
+  Message,
+  { type: "CONFIRMATION_RESULT" }
+>["result"];
 
-  iframe.contentWindow.postMessage(
-    createMessage({ type: "RESET_FORM" }),
-    getIframeTargetOrigin(iframe),
-  );
-}
-
-function postConfirmIntent({
-  iframe,
-  type,
-  token,
-  id,
-  defaultValues,
-}: {
-  iframe: HTMLIFrameElement;
-  type: "CONFIRM_PAYMENT_INTENT" | "CONFIRM_SETUP_INTENT";
-  token: string | undefined;
-  id: string | undefined;
-  defaultValues?: PaymentMethodFormDefaultValues;
-}): void {
-  const session = getBankPlaidSession(iframe);
-  const plaid = session?.plaid;
-  // Plaid mode: do not confirm leftover routing/account numbers.
-  if (session?.requiresVerification && !plaid) {
-    resetIframeFields(iframe);
-  }
-
-  iframe.contentWindow?.postMessage(
-    createMessage({
-      type,
-      token,
-      id,
-      ...(plaid ? { plaid } : {}),
-      ...(defaultValues ? { defaultValues } : {}),
-    }),
-    getIframeTargetOrigin(iframe),
-  );
-}
+/** What a confirm settled as, before it is named for a payment or a setup. */
+type ConfirmOutcome<TIntent> =
+  | { status: "succeeded"; intent: TIntent }
+  | { status: "timeout" }
+  | {
+      status: "failed";
+      error?: BankVerificationConfirmError;
+      intent?: TIntent;
+    };
 
 const CONFIRM_TIMEOUT_RESULT: ConfirmTimeoutResult = {
   status: "failed",
   error: "timeout",
 };
 
-function fromConfirmationMessage(
-  result: Extract<Message, { type: "CONFIRMATION_RESULT" }>["result"],
-): ConfirmPaymentResult | ConfirmSetupResult {
+/**
+ * Read the iframe's confirm result for one kind of intent.
+ *
+ * No result at all is a timeout. A success without its intent is a
+ * failure. Only a timeout or a known bank verification `error` is kept;
+ * any other `error` string is dropped.
+ */
+function toConfirmOutcome<TIntent>(
+  result: ConfirmationResult | undefined,
+  readIntent: (result: ConfirmationResult) => TIntent | undefined,
+): ConfirmOutcome<TIntent> {
+  if (!result || isConfirmTimeout(result)) {
+    return { status: "timeout" };
+  }
+
+  const intent = readIntent(result);
   if (result.status === "succeeded") {
-    if ("paymentIntent" in result) {
-      return { status: "succeeded", paymentIntent: result.paymentIntent };
-    }
-    if ("setupIntent" in result) {
-      return { status: "succeeded", setupIntent: result.setupIntent };
-    }
-    return { status: "failed" };
+    return intent === undefined
+      ? { status: "failed" }
+      : { status: "succeeded", intent };
   }
 
-  if (isConfirmTimeout(result)) {
-    return CONFIRM_TIMEOUT_RESULT;
-  }
-
-  const bankError = bankVerificationError(result);
-  if (bankError) {
-    if ("paymentIntent" in result && result.paymentIntent !== undefined) {
-      return {
-        status: "failed",
-        error: bankError,
-        paymentIntent: result.paymentIntent,
-      };
-    }
-    if ("setupIntent" in result && result.setupIntent !== undefined) {
-      return {
-        status: "failed",
-        error: bankError,
-        setupIntent: result.setupIntent,
-      };
-    }
-    return { status: "failed", error: bankError };
-  }
-
-  if ("paymentIntent" in result && result.paymentIntent !== undefined) {
-    return { status: "failed", paymentIntent: result.paymentIntent };
-  }
-  if ("setupIntent" in result && result.setupIntent !== undefined) {
-    return { status: "failed", setupIntent: result.setupIntent };
-  }
-  return { status: "failed" };
+  const error =
+    "error" in result && isBankVerificationConfirmError(result.error)
+      ? result.error
+      : undefined;
+  return { status: "failed", error, intent };
 }
 
-function toConfirmPaymentResult(
-  result: ConfirmPaymentResult | ConfirmSetupResult,
-): ConfirmPaymentResult {
-  if (result.status === "succeeded") {
-    if ("paymentIntent" in result) {
-      return result;
-    }
-    return { status: "failed" };
-  }
-  if (isConfirmTimeout(result)) {
-    return CONFIRM_TIMEOUT_RESULT;
-  }
-  const bankError = bankVerificationError(result);
-  if (bankError) {
-    if ("paymentIntent" in result && result.paymentIntent !== undefined) {
-      return {
-        status: "failed",
-        error: bankError,
-        paymentIntent: result.paymentIntent,
-      };
-    }
-    return { status: "failed", error: bankError };
-  }
-  if ("paymentIntent" in result) {
-    return { status: "failed", paymentIntent: result.paymentIntent };
-  }
-  return { status: "failed" };
-}
-
-function toConfirmSetupResult(
-  result: ConfirmPaymentResult | ConfirmSetupResult,
-): ConfirmSetupResult {
-  if (result.status === "succeeded") {
-    if ("setupIntent" in result) {
-      return result;
-    }
-    return { status: "failed" };
-  }
-  if (isConfirmTimeout(result)) {
-    return CONFIRM_TIMEOUT_RESULT;
-  }
-  const bankError = bankVerificationError(result);
-  if (bankError) {
-    if ("setupIntent" in result && result.setupIntent !== undefined) {
-      return {
-        status: "failed",
-        error: bankError,
-        setupIntent: result.setupIntent,
-      };
-    }
-    return { status: "failed", error: bankError };
-  }
-  if ("setupIntent" in result) {
-    return { status: "failed", setupIntent: result.setupIntent };
-  }
-  return { status: "failed" };
-}
-
-function bankVerificationError(
-  result: ConfirmPaymentResult | ConfirmSetupResult,
-): BankVerificationConfirmError | undefined {
-  if (result.status !== "failed" || !("error" in result)) {
-    return undefined;
-  }
-  return isBankVerificationConfirmError(result.error)
-    ? result.error
-    : undefined;
-}
-
-function waitForConfirmResult(
-  iframe: HTMLIFrameElement,
-): Promise<ConfirmPaymentResult | ConfirmSetupResult> {
-  const contentWindow = iframe.contentWindow;
-  if (!contentWindow) {
-    return Promise.resolve({ status: "failed" });
-  }
-
-  return new Promise((resolve) => {
-    const timeoutId = setTimeout(() => {
-      window.removeEventListener("message", handleMessage);
-      resolve(CONFIRM_TIMEOUT_RESULT);
-    }, CONFIRM_TIMEOUT_MS);
-
-    function handleMessage(event: MessageEvent<Message>) {
-      if (!isMessageFromEmbedIframe(event, iframe)) {
-        return;
-      }
-      if (event.data.type !== "CONFIRMATION_RESULT") {
-        return;
-      }
-      window.removeEventListener("message", handleMessage);
-      clearTimeout(timeoutId);
-      const confirmed = fromConfirmationMessage(event.data.result);
-      const bankError = bankVerificationError(confirmed);
-      if (bankError) {
-        getBankPlaidSession(iframe)?.showConfirmError?.(bankError);
-      }
-      resolve(confirmed);
-    }
-
-    window.addEventListener("message", handleMessage);
+/**
+ * Post a confirm to the iframe and wait for its `CONFIRMATION_RESULT`, or
+ * for {@link CONFIRM_TIMEOUT_MS}.
+ */
+function confirmIntent<TIntent>({
+  iframe,
+  type,
+  token,
+  id,
+  defaultValues,
+  readIntent,
+}: {
+  iframe: HTMLIFrameElement;
+  type: "CONFIRM_PAYMENT_INTENT" | "CONFIRM_SETUP_INTENT";
+  token: string | undefined;
+  id: string | null | undefined;
+  defaultValues?: PaymentMethodFormDefaultValues;
+  readIntent: (result: ConfirmationResult) => TIntent | undefined;
+}): Promise<ConfirmOutcome<TIntent>> {
+  const reply = awaitReply({
+    iframe,
+    type: "CONFIRMATION_RESULT",
+    timeoutMs: CONFIRM_TIMEOUT_MS,
   });
+
+  const session = getBankPlaidSession(iframe);
+  const plaid = session?.plaid;
+  // Plaid mode: do not confirm leftover routing/account numbers.
+  if (session?.requiresVerification && !plaid) {
+    post(iframe, { type: "RESET_FORM" });
+  }
+  post(iframe, {
+    type,
+    token,
+    id: id ?? undefined,
+    ...(plaid ? { plaid } : {}),
+    ...(defaultValues ? { defaultValues } : {}),
+  });
+
+  return reply.then((message) => toConfirmOutcome(message?.result, readIntent));
 }
 
 /**
@@ -697,15 +446,28 @@ export function confirmPayment({
 
   const { payment_intent_id: id }: components["schemas"]["EmbedTokenJwt"] =
     decodeJwt(token).payload;
-  const result = waitForConfirmResult(iframe);
-  postConfirmIntent({
+
+  return confirmIntent({
     iframe,
     type: "CONFIRM_PAYMENT_INTENT",
     token,
-    id: id ?? undefined,
+    id,
     defaultValues,
+    readIntent: (result) =>
+      "paymentIntent" in result ? result.paymentIntent : undefined,
+  }).then((outcome): ConfirmPaymentResult => {
+    if (outcome.status === "timeout") {
+      return CONFIRM_TIMEOUT_RESULT;
+    }
+    if (outcome.status === "succeeded") {
+      return { status: "succeeded", paymentIntent: outcome.intent };
+    }
+    return {
+      status: "failed",
+      ...(outcome.error ? { error: outcome.error } : {}),
+      ...(outcome.intent ? { paymentIntent: outcome.intent } : {}),
+    };
   });
-  return result.then(toConfirmPaymentResult);
 }
 
 /**
@@ -744,15 +506,28 @@ export function confirmSetup({
 
   const { setup_intent_id: id }: components["schemas"]["EmbedTokenJwt"] =
     decodeJwt(token).payload;
-  const result = waitForConfirmResult(iframe);
-  postConfirmIntent({
+
+  return confirmIntent({
     iframe,
     type: "CONFIRM_SETUP_INTENT",
     token,
-    id: id ?? undefined,
+    id,
     defaultValues,
+    readIntent: (result) =>
+      "setupIntent" in result ? result.setupIntent : undefined,
+  }).then((outcome): ConfirmSetupResult => {
+    if (outcome.status === "timeout") {
+      return CONFIRM_TIMEOUT_RESULT;
+    }
+    if (outcome.status === "succeeded") {
+      return { status: "succeeded", setupIntent: outcome.intent };
+    }
+    return {
+      status: "failed",
+      ...(outcome.error ? { error: outcome.error } : {}),
+      ...(outcome.intent ? { setupIntent: outcome.intent } : {}),
+    };
   });
-  return result.then(toConfirmSetupResult);
 }
 
 /**
@@ -766,15 +541,5 @@ export function sendConfirmationResult({
   iframe: Iframe;
   result: Extract<Message, { type: "CONFIRMATION_RESULT" }>["result"];
 }): void {
-  if (!iframe?.contentWindow) {
-    return;
-  }
-
-  iframe.contentWindow.postMessage(
-    createMessage({
-      type: "CONFIRMATION_RESULT",
-      result,
-    }),
-    getIframeTargetOrigin(iframe),
-  );
+  post(iframe, { type: "CONFIRMATION_RESULT", result });
 }

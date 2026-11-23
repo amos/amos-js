@@ -2,7 +2,7 @@ import { createAbortController } from "./abort-controller";
 import { embedIframeSearchParams } from "./embed-src";
 import { isMessageFromEmbedIframe } from "./iframe-message";
 import { getEmbedOrigin } from "./jwt";
-import { getIframeTargetOrigin } from "./messaging";
+import { getIframeTargetOrigin, post as postToIframe } from "./messaging";
 import {
   linkedBankLabelFromMetadata,
   mountPlaidEmbeddedLink,
@@ -47,7 +47,12 @@ export type ExternalBankAccountStateEvent = {
   error?: string;
 };
 
+/**
+ * What the external bank account form needs from the host page. The mount
+ * options are these plus the render token and `onEscapeKeyPressed`.
+ */
 export type ExternalBankAccountUiOptions = {
+  /** The external bank account intent this form links. */
   intentId: string;
   appearance?: Appearance;
   /**
@@ -56,7 +61,16 @@ export type ExternalBankAccountUiOptions = {
    * call the iframe makes, because the token expires within seconds.
    */
   getEmbedToken: (intentId: string) => Promise<string>;
+  /**
+   * Called with each screen the form shows, e.g. to hide your submit
+   * button once the account is `done`, or to poll with `refresh()`
+   * while it is `verifying`.
+   */
   onStateChange?: (event: ExternalBankAccountStateEvent) => void;
+  /**
+   * True once the account holder is filled in and the bank step is
+   * done: a bank picked in Plaid, or the micro-deposit code entered.
+   */
   onValidityChange?: (event: { isValid: boolean }) => void;
 };
 
@@ -211,10 +225,7 @@ export function attachExternalBankAccountUi({
   }
 
   function post(message: Message): void {
-    iframe.contentWindow?.postMessage(
-      createMessage(message),
-      getIframeTargetOrigin(iframe),
-    );
+    postToIframe(iframe, message);
   }
 
   /** The iframe re-reads the intent and posts a fresh state and token. */

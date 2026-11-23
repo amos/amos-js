@@ -6,6 +6,7 @@ import {
   confirmPayment,
   confirmSetup,
   isConfirmTimeout,
+  validateForm,
 } from "./index";
 import { createMessage } from "./types";
 
@@ -142,5 +143,217 @@ describe("confirmSetup timeout", () => {
       status: "failed",
       error: "timeout",
     });
+  });
+});
+
+function postRawFromIframe(
+  iframe: HTMLIFrameElement,
+  data: unknown,
+  source: MessageEventSource | null = iframe.contentWindow,
+  origin: string = location.origin,
+): void {
+  window.dispatchEvent(new MessageEvent("message", { data, origin, source }));
+}
+
+describe("confirm result shapes", () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  function confirmPaymentWith(result: unknown) {
+    const iframe = embedIframe();
+    const pending = confirmPayment({
+      iframe,
+      token: unsignedJwt({ payment_intent_id: "pi_1" }),
+    });
+    postRawFromIframe(iframe, { type: "CONFIRMATION_RESULT", result });
+    return pending;
+  }
+
+  function confirmSetupWith(result: unknown) {
+    const iframe = embedIframe();
+    const pending = confirmSetup({
+      iframe,
+      token: unsignedJwt({ setup_intent_id: "seti_1" }),
+    });
+    postRawFromIframe(iframe, { type: "CONFIRMATION_RESULT", result });
+    return pending;
+  }
+
+  test("a succeeded payment keeps its intent", async () => {
+    const paymentIntent = { id: "pi_1" };
+    await expect(
+      confirmPaymentWith({ status: "succeeded", paymentIntent }),
+    ).resolves.toEqual({ status: "succeeded", paymentIntent });
+  });
+
+  test("a succeeded setup keeps its intent", async () => {
+    const setupIntent = { id: "seti_1" };
+    await expect(
+      confirmSetupWith({ status: "succeeded", setupIntent }),
+    ).resolves.toEqual({ status: "succeeded", setupIntent });
+  });
+
+  test("a success for the other kind of intent is a failure", async () => {
+    await expect(
+      confirmPaymentWith({ status: "succeeded", setupIntent: { id: "s" } }),
+    ).resolves.toEqual({ status: "failed" });
+    await expect(
+      confirmSetupWith({ status: "succeeded", paymentIntent: { id: "p" } }),
+    ).resolves.toEqual({ status: "failed" });
+  });
+
+  test("a failure without a body is only a status", async () => {
+    await expect(confirmPaymentWith({ status: "failed" })).resolves.toEqual({
+      status: "failed",
+    });
+    await expect(confirmSetupWith({ status: "failed" })).resolves.toEqual({
+      status: "failed",
+    });
+  });
+
+  test("a failed setup keeps its intent", async () => {
+    const setupIntent = { id: "seti_1" };
+    await expect(
+      confirmSetupWith({ status: "failed", setupIntent }),
+    ).resolves.toEqual({ status: "failed", setupIntent });
+  });
+
+  test("a bank verification error is kept, with the intent when present", async () => {
+    const paymentIntent = { id: "pi_1" };
+    await expect(
+      confirmPaymentWith({
+        status: "failed",
+        error: "bank_verification_pending",
+      }),
+    ).resolves.toEqual({
+      status: "failed",
+      error: "bank_verification_pending",
+    });
+    await expect(
+      confirmPaymentWith({
+        status: "failed",
+        error: "bank_verification_failed",
+        paymentIntent,
+      }),
+    ).resolves.toEqual({
+      status: "failed",
+      error: "bank_verification_failed",
+      paymentIntent,
+    });
+  });
+
+  test("an unknown error string is dropped", async () => {
+    await expect(
+      confirmPaymentWith({ status: "failed", error: "something_else" }),
+    ).resolves.toEqual({ status: "failed" });
+  });
+
+  test("a result from another window or origin is ignored", async () => {
+    vi.useFakeTimers();
+    try {
+      const iframe = embedIframe();
+      const other = embedIframe();
+      const pending = confirmPayment({
+        iframe,
+        token: unsignedJwt({ payment_intent_id: "pi_1" }),
+      });
+      const message = {
+        type: "CONFIRMATION_RESULT",
+        result: { status: "succeeded", paymentIntent: { id: "pi_forged" } },
+      };
+      postRawFromIframe(iframe, message, other.contentWindow);
+      postRawFromIframe(
+        iframe,
+        message,
+        iframe.contentWindow,
+        "https://x.test",
+      );
+      await vi.advanceTimersByTimeAsync(CONFIRM_TIMEOUT_MS);
+      await expect(pending).resolves.toEqual({
+        status: "failed",
+        error: "timeout",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("validateForm", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.replaceChildren();
+  });
+
+  function validate(iframe: HTMLIFrameElement) {
+    const posted: Array<{ type?: string; requestId?: string }> = [];
+    const contentWindow = iframe.contentWindow;
+    if (contentWindow) {
+      vi.spyOn(contentWindow, "postMessage").mockImplementation(
+        (message: { type?: string; requestId?: string }) => {
+          posted.push(message);
+        },
+      );
+    }
+    const pending = validateForm({ iframe });
+    return { pending, requestId: posted[0]?.requestId };
+  }
+
+  test("resolves the iframe's answer for the matching request", async () => {
+    const iframe = embedIframe();
+    const { pending, requestId } = validate(iframe);
+    expect(requestId).toBeTypeOf("string");
+
+    postRawFromIframe(iframe, {
+      type: "VALIDATE_FORM",
+      requestId: "another-request",
+      isValid: true,
+    });
+    postRawFromIframe(iframe, {
+      type: "VALIDATE_FORM",
+      requestId,
+      isValid: true,
+    });
+
+    await expect(pending).resolves.toBe(true);
+  });
+
+  test("ignores an answer that did not come from the iframe", async () => {
+    const iframe = embedIframe();
+    const other = embedIframe();
+    const { pending, requestId } = validate(iframe);
+
+    postRawFromIframe(
+      iframe,
+      { type: "VALIDATE_FORM", requestId, isValid: true },
+      other.contentWindow,
+    );
+    postRawFromIframe(
+      iframe,
+      { type: "VALIDATE_FORM", requestId, isValid: true },
+      iframe.contentWindow,
+      "https://x.test",
+    );
+
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(pending).resolves.toBe(false);
+  });
+
+  test("resolves false when the iframe never answers", async () => {
+    const { pending } = validate(embedIframe());
+    await vi.advanceTimersByTimeAsync(4999);
+    let settled = false;
+    void pending.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(pending).resolves.toBe(false);
   });
 });

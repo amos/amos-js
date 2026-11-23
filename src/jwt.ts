@@ -1,6 +1,29 @@
 import type { components } from "@amos.com/node";
 
 /**
+ * Decode one base64url JWT segment as UTF-8 text.
+ *
+ * JWTs use the URL-safe alphabet (`-` and `_`) without padding, which `atob`
+ * rejects, and `atob` returns one character per byte, so the bytes are decoded
+ * as UTF-8 afterwards.
+ */
+function decodeSegment(segment: string): string {
+  const base64 = segment.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+
+  if (typeof atob !== "function") {
+    return Buffer.from(padded, "base64").toString("utf8");
+  }
+
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+/**
  * Decode a JWT into its `{ header, payload, signature }` parts without
  * verifying the signature.
  *
@@ -13,14 +36,9 @@ export function decodeJwt(token: string | undefined): {
 } {
   const [header = "", payload = "", signature = ""] = token?.split(".") ?? [];
 
-  const decoder =
-    typeof atob === "function"
-      ? atob
-      : (encoded: string) => Buffer.from(encoded, "base64").toString("utf8");
-
   return {
-    header: JSON.parse(decoder(header)),
-    payload: JSON.parse(decoder(payload)),
+    header: JSON.parse(decodeSegment(header)),
+    payload: JSON.parse(decodeSegment(payload)),
     signature,
   };
 }
@@ -35,12 +53,7 @@ export function getEmbedOrigin(renderToken: string): string {
   const { env = "sandbox" }: components["schemas"]["RenderTokenJwt"] =
     decodeJwt(renderToken).payload;
 
-  switch (env) {
-    case "production":
-      return "https://js.amos.com";
-    case "sandbox":
-      return "https://js-sandbox.amos.com";
-    default:
-      return "https://js-sandbox.amos.com";
-  }
+  return env === "production"
+    ? "https://js.amos.com"
+    : "https://js-sandbox.amos.com";
 }

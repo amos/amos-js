@@ -290,3 +290,123 @@ describe("mountAmosOnboarding appearance", () => {
     controller.destroy();
   });
 });
+
+describe("skipping sends that repeat the last one", () => {
+  function spyOnPosts(iframe: HTMLIFrameElement) {
+    const frameWindow = iframe.contentWindow;
+    if (!frameWindow) {
+      throw new Error("iframe has no window");
+    }
+    const posted: Array<Message> = [];
+    vi.spyOn(frameWindow, "postMessage").mockImplementation(
+      (message: unknown) => {
+        posted.push(message as Message);
+      },
+    );
+    return (type: Message["type"]) =>
+      posted.filter((message) => message.type === type);
+  }
+
+  test("the card form sends appearance and default values only when they change", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const controller = mountAmosCreditCardPaymentMethodForm(host, {
+      renderToken: RENDER_TOKEN,
+      appearance: { themeVariables: { "--primary": "blue" } },
+      defaultValues: { cardholderName: "Ada Lovelace" },
+    });
+    const sent = spyOnPosts(controller.iframe);
+
+    postFromIframe(controller.iframe, { type: "IFRAME_READY" });
+    expect(sent("UPDATE_APPEARANCE")).toHaveLength(1);
+    expect(sent("UPDATE_DEFAULT_VALUES")).toHaveLength(1);
+
+    // Same content, new objects: what a host re-render passes.
+    controller.update({
+      appearance: { themeVariables: { "--primary": "blue" } },
+      defaultValues: { cardholderName: "Ada Lovelace" },
+    });
+    expect(sent("UPDATE_APPEARANCE")).toHaveLength(1);
+    expect(sent("UPDATE_DEFAULT_VALUES")).toHaveLength(1);
+
+    controller.update({
+      appearance: { themeVariables: { "--primary": "red" } },
+      defaultValues: { cardholderName: "Grace Hopper" },
+    });
+    expect(sent("UPDATE_APPEARANCE")).toHaveLength(2);
+    expect(sent("UPDATE_DEFAULT_VALUES")).toHaveLength(2);
+    expect(sent("UPDATE_DEFAULT_VALUES").at(-1)).toMatchObject({
+      defaultValues: { cardholderName: "Grace Hopper" },
+    });
+
+    controller.destroy();
+  });
+
+  test("the card form sends everything again when the iframe reloads", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const controller = mountAmosCreditCardPaymentMethodForm(host, {
+      renderToken: RENDER_TOKEN,
+      appearance: { themeVariables: { "--primary": "blue" } },
+      defaultValues: { cardholderName: "Ada Lovelace" },
+    });
+    const sent = spyOnPosts(controller.iframe);
+
+    postFromIframe(controller.iframe, { type: "IFRAME_READY" });
+    postFromIframe(controller.iframe, { type: "IFRAME_READY" });
+
+    expect(sent("UPDATE_APPEARANCE")).toHaveLength(2);
+    expect(sent("UPDATE_DEFAULT_VALUES")).toHaveLength(2);
+
+    controller.destroy();
+  });
+
+  test("a wallet button pushes its amount, name and button only when they change", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const onConfirm = async () => ({ status: "failed" as const });
+    const controller = mountAmosGooglePayButton(host, {
+      renderToken: RENDER_TOKEN,
+      amount: "50.00",
+      merchantName: "Acme",
+      buttonProps: { buttonType: "pay" },
+      onConfirm,
+    });
+    const sent = spyOnPosts(controller.iframe);
+
+    postFromIframe(controller.iframe, { type: "IFRAME_READY" });
+    expect(sent("UPDATE_AMOUNT")).toHaveLength(1);
+    expect(sent("UPDATE_MERCHANT_NAME")).toHaveLength(1);
+    expect(sent("UPDATE_GOOGLE_PAY_BUTTON")).toHaveLength(1);
+    expect(sent("UPDATE_GOOGLE_PAY_BUTTON")[0]).toMatchObject({
+      height: "48px",
+      props: { buttonType: "pay" },
+    });
+
+    // A host re-render: a new callback and equal values.
+    controller.update({
+      amount: "50.00",
+      merchantName: "Acme",
+      buttonProps: { buttonType: "pay" },
+      onConfirm: async () => ({ status: "failed" as const }),
+    });
+    expect(sent("UPDATE_AMOUNT")).toHaveLength(1);
+    expect(sent("UPDATE_MERCHANT_NAME")).toHaveLength(1);
+    expect(sent("UPDATE_GOOGLE_PAY_BUTTON")).toHaveLength(1);
+
+    controller.update({ amount: "75.00" });
+    expect(sent("UPDATE_AMOUNT")).toHaveLength(2);
+    expect(sent("UPDATE_MERCHANT_NAME")).toHaveLength(1);
+    expect(sent("UPDATE_GOOGLE_PAY_BUTTON")).toHaveLength(1);
+
+    controller.update({ height: "40px" });
+    expect(sent("UPDATE_GOOGLE_PAY_BUTTON")).toHaveLength(2);
+
+    postFromIframe(controller.iframe, { type: "IFRAME_READY" });
+    expect(sent("UPDATE_AMOUNT")).toHaveLength(3);
+    expect(sent("UPDATE_MERCHANT_NAME")).toHaveLength(2);
+    expect(sent("UPDATE_GOOGLE_PAY_BUTTON")).toHaveLength(3);
+
+    controller.destroy();
+  });
+});

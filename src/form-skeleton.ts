@@ -7,12 +7,14 @@ import type {
   BillingAddressRequirement,
   CreditCardAdditionalFields,
 } from "./payment-method-form";
-import type {
-  Appearance,
-  AppearanceLabels,
-  AppearanceRuleDeclarations,
-  AppearanceRuleSelector,
-  ThemeVariable,
+import {
+  type Appearance,
+  type AppearanceLabels,
+  type AppearanceRuleDeclarations,
+  type AppearanceRuleProperty,
+  type AppearanceRuleSelector,
+  THEME_VARIABLES,
+  type ThemeVariable,
 } from "./types";
 
 const STYLE_ID = "amos-js-form-skeleton-styles";
@@ -32,7 +34,7 @@ const SKELETON_THEME_DEFAULTS: Record<string, string> = {
   "--font-family": DEFAULT_FONT_FAMILY,
 };
 
-const PROPERTY_TO_KEBAB: Record<string, string> = {
+const PROPERTY_TO_KEBAB: Record<AppearanceRuleProperty, string> = {
   fontFamily: "font-family",
   fontSize: "font-size",
   fontWeight: "font-weight",
@@ -56,50 +58,7 @@ const PROPERTY_TO_KEBAB: Record<string, string> = {
 
 const MAX_RULE_VALUE_LENGTH = 256;
 
-const ALLOWED_SKELETON_VAR_NAMES = new Set([
-  "--background",
-  "--foreground",
-  "--primary",
-  "--primary-foreground",
-  "--secondary",
-  "--secondary-foreground",
-  "--muted",
-  "--muted-foreground",
-  "--accent",
-  "--accent-foreground",
-  "--destructive",
-  "--destructive-foreground",
-  "--border",
-  "--popover",
-  "--popover-foreground",
-  "--input",
-  "--input-background",
-  "--input-height",
-  "--input-font-size",
-  "--input-font-weight",
-  "--input-padding",
-  "--input-border-width",
-  "--input-shadow",
-  "--floating-input-height",
-  "--floating-label-font-size",
-  "--floating-label-empty-font-size",
-  "--floating-label-font-weight",
-  "--floating-label-color",
-  "--floating-label-floated-color",
-  "--floating-label-offset",
-  "--floating-value-padding-top",
-  "--floating-value-padding-bottom",
-  "--label-font-size",
-  "--label-font-weight",
-  "--field-gap",
-  "--control-gap",
-  "--error-font-size",
-  "--radio-size",
-  "--ring",
-  "--ring-width",
-  "--radius",
-  "--font-family",
-]);
+const ALLOWED_SKELETON_VAR_NAMES = new Set<string>(THEME_VARIABLES);
 
 /**
  * Resting rules that change skeleton box size. Hover / invalid /
@@ -149,15 +108,20 @@ function isSafeSkeletonCssValue(raw: string): boolean {
   return true;
 }
 
+/** Own keys only, so `constructor` and the like are not rule properties. */
+function isRuleProperty(property: string): property is AppearanceRuleProperty {
+  return Object.hasOwn(PROPERTY_TO_KEBAB, property);
+}
+
 function sanitizeDeclarations(
   declarations: AppearanceRuleDeclarations,
 ): Array<string> {
   const css: Array<string> = [];
   for (const [property, value] of Object.entries(declarations)) {
-    const kebab = PROPERTY_TO_KEBAB[property];
-    if (!kebab || typeof value !== "string") {
+    if (!isRuleProperty(property) || typeof value !== "string") {
       continue;
     }
+    const kebab = PROPERTY_TO_KEBAB[property];
     const trimmed = value.trim();
     if (trimmed.length === 0 || !isSafeSkeletonCssValue(trimmed)) {
       continue;

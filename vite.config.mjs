@@ -33,6 +33,8 @@ const build = {
   lib: {
     entry: {
       index: "src/index.ts",
+      // Building blocks for Amos's own packages; see src/internal.ts.
+      internal: "src/internal.ts",
     },
     formats: ["es", "cjs"],
   },

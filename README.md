@@ -245,7 +245,7 @@ Pass Stripe-style font sources on `appearance.fonts` to replace that default. Pa
 
 Pass `fonts: []` to skip the webfont. If you also omit `--font-family` on that payload, the SDK uses `ui-sans-serif, system-ui, sans-serif` instead of Inter.
 
-- **`cssSrc`** — an `https:` stylesheet URL that declares `@font-face` (Google Fonts CSS, a self-hosted CSS file). The iframe injects `<link rel="stylesheet">`; it does not fetch and inline the CSS.
+- **`cssSrc`** — an `https:` stylesheet URL that declares `@font-face` (Google Fonts CSS, a self-hosted CSS file). The iframe fetches it and uses only its `@font-face` rules (`font-family`, `src`, `font-display`, `font-style`, `font-weight`, `unicode-range`); `@import` and every other rule are ignored. Relative font URLs resolve against the stylesheet. The stylesheet's host must send `Access-Control-Allow-Origin` (Google Fonts does); without it the form keeps its fallback font.
 - **Custom source** — `family` plus a CSS `src` list of `url("https://…")` / `url(https://…)` and optional `format(…)`. Optional `display` (default `"swap"`), `style`, `weight`, and `unicodeRange`.
 
 ### Rules
@@ -431,7 +431,7 @@ Enter in a card or bank iframe field submits the enclosing host `<form>` via `re
 **Returns** `AmosPaymentMethodFormMountController`:
 
 - `iframe` — the underlying `<iframe>` element.
-- `update(patch)` — patch any of the options listed above (including `defaultValues`).
+- `update(patch)` — patch any of the options listed above (including `defaultValues`). An `appearance` or `defaultValues` equal to the last one sent is not sent again, so re-rendering with the same values does not overwrite what the customer typed.
 - `focus(field)` — focus a named iframe control (see `focusField` below).
 - `destroy()` — remove the iframe (and any loading skeleton) and detach listeners.
 

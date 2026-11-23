@@ -5,6 +5,7 @@ import {
   SYSTEM_FONT_FAMILY,
 } from "./appearance-defaults";
 import { resolveSkeletonFontFamily, skeletonRulesToCss } from "./form-skeleton";
+import { type Appearance, THEME_VARIABLES } from "./types";
 
 describe("resolveSkeletonFontFamily", () => {
   test("omitted appearance uses Inter", () => {
@@ -100,5 +101,26 @@ describe("skeletonRulesToCss", () => {
       ".Input": { color: "var(--primary)" },
     });
     expect(css).toContain("color: var(--primary);");
+  });
+
+  test("ignores keys that are not rule properties, inherited ones included", () => {
+    const rules: Appearance["rules"] = JSON.parse(
+      '{".Input":{"constructor":"red","toString":"red","float":"left","color":"blue"}}',
+    );
+    const css = skeletonRulesToCss(".scope", rules);
+    expect(css).toContain("color: blue;");
+    expect(css).not.toContain("red");
+    expect(css).not.toContain("left");
+  });
+
+  test("allows var() for every theme variable and no other name", () => {
+    for (const name of THEME_VARIABLES) {
+      expect(
+        skeletonRulesToCss(".scope", { ".Input": { color: `var(${name})` } }),
+      ).toContain(`color: var(${name});`);
+    }
+    expect(
+      skeletonRulesToCss(".scope", { ".Input": { color: "var(--other)" } }),
+    ).toBeUndefined();
   });
 });

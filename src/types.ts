@@ -3,9 +3,9 @@
 import type { components } from "@amos.com/node";
 
 /**
- * PCI-safe snapshot of card/bank form validity, posted when HTML
- * constraint validation changes. Use this to enable or disable a host
- * checkout button.
+ * @deprecated The bank form only verifies a bank instantly, so it never
+ * reports a micro-deposit status. Will be removed in the next breaking
+ * release.
  */
 export type BankVerificationStatus =
   | "pending_manual_verification"
@@ -18,32 +18,44 @@ export type BankVerificationStatus =
   | "database_matched";
 
 /**
- * PCI-safe Plaid micro-deposit state. `id` is safe to store and pass back
- * as `plaidVerificationId`. It is not a Plaid access token.
+ * @deprecated Never reported: the bank form only verifies a bank instantly.
+ * Will be removed in the next breaking release.
  */
 export type BankVerificationState = {
   id?: string;
   status: BankVerificationStatus;
 };
 
+/**
+ * PCI-safe snapshot of card/bank form validity, posted when HTML
+ * constraint validation changes. Use this to enable or disable a host
+ * checkout button.
+ */
 export type PaymentMethodFormValidityChangeEvent = {
   isValid: boolean;
   /**
-   * Set while a Plaid bank is pending micro-deposit verification, or once
-   * that stored Item becomes chargeable. Omitted for instant Auth.
+   * @deprecated Never set: the bank form only verifies a bank instantly.
+   * Will be removed in the next breaking release.
    */
   bankVerification?: BankVerificationState;
 };
 
+/**
+ * @deprecated The bank form no longer keeps a micro-deposit verification
+ * pending, so confirm does not fail with these. Will be removed in the next
+ * breaking release.
+ */
 export const BANK_VERIFICATION_CONFIRM_ERRORS = [
   "bank_verification_pending",
   "bank_verification_failed",
   "bank_verification_expired",
 ] as const;
 
+/** @deprecated See {@link BANK_VERIFICATION_CONFIRM_ERRORS}. */
 export type BankVerificationConfirmError =
   (typeof BANK_VERIFICATION_CONFIRM_ERRORS)[number];
 
+/** @deprecated See {@link BANK_VERIFICATION_CONFIRM_ERRORS}. */
 export function isBankVerificationConfirmError(
   error: string | undefined,
 ): error is BankVerificationConfirmError {
@@ -53,7 +65,14 @@ export function isBankVerificationConfirmError(
   );
 }
 
-/** Instant Auth public token, or a stored micro-deposit verification. */
+/**
+ * Plaid credentials sent with a confirm. The SDK only sends the Instant Auth
+ * public token.
+ *
+ * @deprecated The `verification_id` member is never sent. Use
+ * `PlaidCredentials`; this alias will be removed in the next breaking
+ * release.
+ */
 export type PlaidConfirmCredentials =
   | components["schemas"]["PlaidCredentialsInput"]
   | { verification_id: string };
@@ -236,179 +255,182 @@ export type WalletContactRequirements = {
  * CSS custom properties that control the appearance of the embedded
  * Amos iframe UI. Only the variables you provide are sent; omitted
  * variables keep their defaults.
+ *
+ * This list is the single declaration: {@link ThemeVariable} and the
+ * allowlists that check a `var(--token)` are derived from it.
  */
-export type ThemeVariable =
+export const THEME_VARIABLES = [
   /*
    * Page body and base surface color.
    *
    * Default: oklch(1 0 0) (white)
    */
-  | "--background"
+  "--background",
   /*
    * Default text color applied to the body.
    *
    * Default: oklch(0.145 0 0) (near-black)
    */
-  | "--foreground"
+  "--foreground",
   /*
    * Default button fill and input text-selection highlight.
    *
    * Default: oklch(0.205 0 0)
    */
-  | "--primary"
+  "--primary",
   /*
    * Text on primary-colored surfaces (buttons, selections).
    *
    * Default: oklch(0.985 0 0)
    */
-  | "--primary-foreground"
+  "--primary-foreground",
   /*
    * Secondary button fill.
    *
    * Default: oklch(0.97 0 0)
    */
-  | "--secondary"
+  "--secondary",
   /*
    * Text on secondary-colored surfaces.
    *
    * Default: oklch(0.205 0 0)
    */
-  | "--secondary-foreground"
+  "--secondary-foreground",
   /*
    * Muted surface color (e.g. chips, subdued fills).
    *
    * Default: oklch(0.97 0 0)
    */
-  | "--muted"
+  "--muted",
   /*
    * Placeholder text, helper labels, and muted icons.
    *
    * Default: oklch(0.556 0 0)
    */
-  | "--muted-foreground"
+  "--muted-foreground",
   /*
    * Hover/focus highlight for interactive items (buttons, dropdown rows,
    * skeleton pulse).
    *
    * Default: oklch(0.97 0 0)
    */
-  | "--accent"
+  "--accent",
   /*
    * Text color on accent-highlighted items.
    *
    * Default: oklch(0.205 0 0)
    */
-  | "--accent-foreground"
+  "--accent-foreground",
   /*
    * Error/invalid state borders, icons, and field error text.
    *
    * Default: oklch(0.577 0.245 27.325)
    */
-  | "--destructive"
+  "--destructive",
   /*
    * Text on destructive-colored surfaces (e.g. destructive buttons).
    *
    * Default: oklch(0.45 0.24 27.325)
    */
-  | "--destructive-foreground"
+  "--destructive-foreground",
   /*
    * General border color applied to all elements via the base layer.
    *
    * Default: oklch(0.922 0 0)
    */
-  | "--border"
+  "--border",
   /*
    * Dropdown / popover panel background.
    *
    * Default: oklch(1 0 0)
    */
-  | "--popover"
+  "--popover",
   /*
    * Dropdown / popover panel text color.
    *
    * Default: oklch(0.145 0 0)
    */
-  | "--popover-foreground"
+  "--popover-foreground",
   /*
    * Input field border color.
    *
    * Default: oklch(0.922 0 0)
    */
-  | "--input"
+  "--input",
   /*
    * Input field background fill. Falls back to `--background` when unset.
    *
    * Default: var(--background)
    */
-  | "--input-background"
+  "--input-background",
   /*
    * Height of text inputs and form controls (e.g. `2.25rem`, `48px`).
    *
    * Default: 2.25rem
    */
-  | "--input-height"
+  "--input-height",
   /*
    * Font size of text inputs and dropdown fields (e.g. `0.875rem`, `16px`).
    *
    * Default: 0.875rem
    */
-  | "--input-font-size"
+  "--input-font-size",
   /*
    * Font weight of typed input values and dropdown fields (e.g. `400`, `normal`).
    *
    * Default: 400
    */
-  | "--input-font-weight"
+  "--input-font-weight",
   /*
    * Horizontal padding inside inputs and aligned floating labels (e.g. `0.75rem`, `12px`).
    *
    * Default: 0.75rem
    */
-  | "--input-padding"
+  "--input-padding",
   /*
    * Input field border width (e.g. `1px`).
    *
    * Default: 1px
    */
-  | "--input-border-width"
+  "--input-border-width",
   /*
    * Input field box shadow (e.g. `none`, `0 1px 2px 0 rgb(0 0 0 / 0.05)`).
    *
    * Default: 0 1px 2px 0 rgb(0 0 0 / 0.05)
    */
-  | "--input-shadow"
+  "--input-shadow",
   /*
    * Height of text inputs when labels are floating (e.g. `3.25rem`, `52px`).
    *
    * Default: 3.25rem
    */
-  | "--floating-input-height"
+  "--floating-input-height",
   /*
    * Font size of floating labels when the field is focused or filled
    * (e.g. `0.75rem`, `12px`). Does not affect the typed input value.
    *
    * Default: 0.75rem
    */
-  | "--floating-label-font-size"
+  "--floating-label-font-size",
   /*
    * Font size of floating labels in the empty / unfocused position
    * (e.g. `0.9375rem`, `15px`). Falls back to `--input-font-size` when unset.
    *
    * Default: var(--input-font-size)
    */
-  | "--floating-label-empty-font-size"
+  "--floating-label-empty-font-size",
   /*
    * Font weight of floating labels (e.g. `400`, `500`, `normal`, `bold`).
    *
    * Default: 500
    */
-  | "--floating-label-font-weight"
+  "--floating-label-font-weight",
   /*
    * Color of floating labels in the empty / unfocused position.
    *
    * Default: var(--muted-foreground)
    */
-  | "--floating-label-color"
+  "--floating-label-color",
   /*
    * Color of floating labels when focused or filled. Falls back to
    * `--floating-label-color` when unset, so overriding only
@@ -416,81 +438,81 @@ export type ThemeVariable =
    *
    * Default: var(--floating-label-color)
    */
-  | "--floating-label-floated-color"
+  "--floating-label-floated-color",
   /*
    * Top offset of the shrunk floating label inside the control (e.g. `0.625rem`).
    *
    * Default: 0.625rem
    */
-  | "--floating-label-offset"
+  "--floating-label-offset",
   /*
    * Top padding of the typed value when the floating label is floated
    * (e.g. `1.5rem`).
    *
    * Default: calc(var(--floating-label-offset) + var(--floating-label-font-size) + 0.125rem)
    */
-  | "--floating-value-padding-top"
+  "--floating-value-padding-top",
   /*
    * Bottom padding of the typed value when the floating label is floated
    * (e.g. `0.625rem`).
    *
    * Default: var(--floating-label-offset)
    */
-  | "--floating-value-padding-bottom"
+  "--floating-value-padding-bottom",
   /*
    * Font size of above-style field labels and radio option labels.
    *
    * Default: 0.875rem
    */
-  | "--label-font-size"
+  "--label-font-size",
   /*
    * Font weight of above-style field labels and radio option labels.
    *
    * Default: 500
    */
-  | "--label-font-weight"
+  "--label-font-weight",
   /*
    * Vertical gap between stacked form fields (e.g. `1rem`, `16px`).
    *
    * Default: 1rem
    */
-  | "--field-gap"
+  "--field-gap",
   /*
    * Horizontal gap between side-by-side controls (e.g. expiry + CVC).
    *
    * Default: 0.5rem
    */
-  | "--control-gap"
+  "--control-gap",
   /*
    * Font size of field-level error messages.
    *
    * Default: 0.875rem
    */
-  | "--error-font-size"
+  "--error-font-size",
   /*
    * Size of radio buttons on the bank account form (e.g. `1rem`, `16px`).
    *
    * Default: 1rem
    */
-  | "--radio-size"
+  "--radio-size",
   /*
    * Focus ring and outline color for inputs and buttons.
    *
    * Default: oklch(0.708 0 0)
    */
-  | "--ring"
+  "--ring",
   /*
    * Focus ring width for inputs (e.g. `3px`).
    *
    * Default: 3px
    */
-  | "--ring-width"
+  "--ring-width",
   /*
    * Base border-radius; derived into --radius-sm/md/lg/xl.
    *
    * Default: 0.625rem
    */
-  | "--radius"
+  "--radius",
   /*
    * Font stack for the iframe UI. Pair with `appearance.fonts` so the
    * named family is actually loaded. When omitted, the SDK sends Inter
@@ -500,7 +522,11 @@ export type ThemeVariable =
    *
    * Default: Inter, ui-sans-serif, system-ui, sans-serif
    */
-  | "--font-family";
+  "--font-family",
+] as const;
+
+/** One of {@link THEME_VARIABLES}. */
+export type ThemeVariable = (typeof THEME_VARIABLES)[number];
 
 /**
  * A stylesheet that declares `@font-face` rules (Google Fonts CSS, a
@@ -628,24 +654,32 @@ export type Appearance = {
 };
 
 /**
+ * The status colors only the application form uses, on top of
+ * {@link THEME_VARIABLES}.
+ */
+export const ONBOARDING_THEME_VARIABLES = [
+  /*
+   * Done / verified / approved: status badges and success notices.
+   *
+   * Default: oklch(0.55 0.14 155)
+   */
+  "--success",
+  /*
+   * Needs attention: status badges and warning notices.
+   *
+   * Default: oklch(0.7 0.15 70)
+   */
+  "--warning",
+] as const;
+
+/**
  * Theme variables for {@link OnboardingAppearance}: every
  * {@link ThemeVariable}, plus the status colors only the application form
  * uses.
  */
 export type OnboardingThemeVariable =
   | ThemeVariable
-  /*
-   * Done / verified / approved: status badges and success notices.
-   *
-   * Default: oklch(0.55 0.14 155)
-   */
-  | "--success"
-  /*
-   * Needs attention: status badges and warning notices.
-   *
-   * Default: oklch(0.7 0.15 70)
-   */
-  | "--warning";
+  | (typeof ONBOARDING_THEME_VARIABLES)[number];
 
 /**
  * Class names for {@link OnboardingAppearance.rules}: every
@@ -1254,11 +1288,19 @@ export type Message = EmbedIframeName &
         /** Parent → embed: mint a Plaid Link token for Embedded Link. */
         type: "CREATE_PLAID_LINK_TOKEN";
         requestId: string;
-        /** Present to open Link in update mode for a stored micro-deposit. */
+        /**
+         * @deprecated Sent only by SDK 0.13.x and 0.14.0 to resume a
+         * micro-deposit verification. Current SDKs never set it.
+         */
         plaidBankVerificationId?: string;
       }
     | {
-        /** Parent → embed: exchange a pending Link public token and store it. */
+        /**
+         * Parent → embed: exchange a pending Link public token and store it.
+         *
+         * @deprecated Sent only by SDK 0.13.x and 0.14.0. The bank form now
+         * verifies instantly, so current SDKs never send it.
+         */
         type: "REGISTER_PLAID_BANK_VERIFICATION";
         requestId: string;
         publicToken: string;
@@ -1268,7 +1310,11 @@ export type Message = EmbedIframeName &
         mask?: string;
       }
     | {
-        /** Embed → parent: stored verification id, or `error`. */
+        /**
+         * Embed → parent: stored verification id, or `error`.
+         *
+         * @deprecated Current SDKs never wait for it.
+         */
         type: "PLAID_BANK_VERIFICATION";
         requestId: string;
         id?: string;
@@ -1278,7 +1324,11 @@ export type Message = EmbedIframeName &
         error?: string;
       }
     | {
-        /** Parent → embed: refresh a stored verification from Plaid. */
+        /**
+         * Parent → embed: refresh a stored verification from Plaid.
+         *
+         * @deprecated Sent only by SDK 0.13.x and 0.14.0.
+         */
         type: "REFRESH_PLAID_BANK_VERIFICATION";
         requestId: string;
         plaidBankVerificationId: string;

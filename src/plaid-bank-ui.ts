@@ -1,18 +1,12 @@
 import { createAbortController } from "./abort-controller";
 import { ensureSkeletonStyles } from "./form-skeleton";
 import { isMessageFromEmbedIframe } from "./iframe-message";
-import {
-  refreshPlaidBankVerification,
-  registerPlaidBankVerification,
-  requestPlaidLinkToken,
-} from "./messaging";
+import { requestPlaidLinkToken } from "./messaging";
 import type { PaymentMethodFormListenerOptions } from "./payment-method-form";
 import {
-  isPendingBankVerificationStatus,
   linkedBankLabelFromMetadata,
-  loadPlaidScript,
   mountPlaidEmbeddedLink,
-  openPlaidPopupLink,
+  type PlaidCredentials,
   type PlaidLinkOnSuccessMetadata,
   plaidAccountIdFromMetadata,
   plaidLinkOutcome,
@@ -22,11 +16,8 @@ import {
 import { clearBankPlaidSession, setBankPlaidSession } from "./plaid-session";
 import type {
   Appearance,
-  BankVerificationConfirmError,
-  BankVerificationStatus,
   Message,
   PaymentMethodFormValidityChangeEvent,
-  PlaidConfirmCredentials,
   ThemeVariable,
 } from "./types";
 
@@ -105,8 +96,7 @@ const PLAID_BANK_UI_STYLES = `
     animation: none;
   }
 }
-.amos-js-plaid-panel[data-mode="linked"] .amos-js-plaid-embed,
-.amos-js-plaid-panel[data-mode="pending"] .amos-js-plaid-embed {
+.amos-js-plaid-panel[data-mode="linked"] .amos-js-plaid-embed {
   display: none;
 }
 .amos-js-plaid-linked {
@@ -119,22 +109,8 @@ const PLAID_BANK_UI_STYLES = `
   gap: 0.75rem;
   padding: 0.75rem;
 }
-.amos-js-plaid-panel[data-mode="linked"] .amos-js-plaid-linked,
-.amos-js-plaid-panel[data-mode="pending"] .amos-js-plaid-linked {
+.amos-js-plaid-panel[data-mode="linked"] .amos-js-plaid-linked {
   display: flex;
-}
-.amos-js-plaid-pending,
-.amos-js-plaid-action {
-  display: none;
-}
-.amos-js-plaid-panel[data-mode="pending"] .amos-js-plaid-pending,
-.amos-js-plaid-panel[data-mode="pending"] .amos-js-plaid-action {
-  display: block;
-}
-.amos-js-plaid-pending {
-  color: var(--muted-foreground, oklch(0.556 0 0));
-  font-size: 0.75rem;
-  margin: 0;
 }
 .amos-js-plaid-panel[data-mode="update"] .amos-js-plaid-embed {
   display: none;
@@ -307,41 +283,22 @@ export function applyTheme(
 }
 
 type LinkedBank = {
-  credentials: PlaidConfirmCredentials;
-  bankName: string;
-  last4: string;
-  verificationId?: string;
-  verificationStatus?: BankVerificationStatus;
-};
-
-type PendingBank = {
-  id: string;
-  status:
-    | "pending_manual_verification"
-    | "pending_automatic_verification"
-    | "unsent";
+  credentials: PlaidCredentials;
   bankName: string;
   last4: string;
 };
 
-const CONFIRM_ERROR_COPY: Record<BankVerificationConfirmError, string> = {
-  bank_verification_pending:
-    "Bank account verification is pending. Come back after the deposit arrives.",
-  bank_verification_failed:
-    "Bank account verification failed. Connect the bank again.",
-  bank_verification_expired:
-    "Bank account verification expired. Connect the bank again.",
-};
+/**
+ * Link tokens for this form only offer instant verification, so a bank that
+ * comes back pending, failed or expired cannot be charged.
+ */
+const NOT_VERIFIED_COPY =
+  "This bank account could not be verified. Connect a different bank.";
 
 export type PlaidBankUiOptions = {
   renderToken: string;
   requireAchVerification?: boolean;
   intent?: "payment" | "setup";
-  /**
-   * Stored micro-deposit verification to resume. The host keeps this id
-   * from `onValidityChange` and passes it back on a later visit.
-   */
-  plaidVerificationId?: string;
   appearance?: PaymentMethodFormListenerOptions["appearance"];
   onValidityChange?: PaymentMethodFormListenerOptions["onValidityChange"];
 };
@@ -384,11 +341,7 @@ export function attachPlaidBankUi({
   let fallbackRevealTimer: ReturnType<typeof setTimeout> | undefined;
   const abort = createAbortController();
   let linked: LinkedBank | undefined;
-  let pending: PendingBank | undefined;
-  let codeEntry = false;
   let preserveErrorOnNextMount = false;
-  let resumeHandledFor: string | undefined;
-  let dismissedVerificationId: string | undefined;
 
   const panel = document.createElement("div");
   panel.className = "amos-js-plaid-panel";
@@ -444,15 +397,8 @@ export function attachPlaidBankUi({
   errorEl.className = "amos-js-plaid-error";
   errorEl.setAttribute("role", "alert");
 
-  const pendingNote = document.createElement("p");
-  pendingNote.className = "amos-js-plaid-pending";
-
-  const action = document.createElement("button");
-  action.type = "button";
-  action.className = "amos-js-plaid-disconnect amos-js-plaid-action";
-
   linkedEl.append(linkedMark, linkedCopy, disconnect);
-  panel.append(embedEl, linkedEl, pendingNote, action, errorEl);
+  panel.append(embedEl, linkedEl, errorEl);
   host.append(panel);
   const formWrapper = iframe.parentElement;
 
@@ -468,50 +414,16 @@ export function attachPlaidBankUi({
     });
   }
 
-  function validityEvent(): PaymentMethodFormValidityChangeEvent {
-    if (linked?.verificationId && linked.verificationStatus) {
-      return {
-        isValid: true,
-        bankVerification: {
-          id: linked.verificationId,
-          status: linked.verificationStatus,
-        },
-      };
-    }
-    if (linked) {
-      return { isValid: true };
-    }
-    if (pending) {
-      return {
-        isValid: false,
-        bankVerification: { id: pending.id, status: pending.status },
-      };
-    }
-    return { isValid: false };
-  }
-
   function publishPlaidValidity(): void {
-    const event = validityEvent();
+    const event: PaymentMethodFormValidityChangeEvent = {
+      isValid: Boolean(linked),
+    };
     const serialized = JSON.stringify(event);
     if (lastEmittedValidity === serialized) {
       return;
     }
     lastEmittedValidity = serialized;
     current.onValidityChange?.(event);
-  }
-
-  function verificationFailureCopy(status: string | undefined): string {
-    if (status === "verification_expired") {
-      return CONFIRM_ERROR_COPY.bank_verification_expired;
-    }
-    return CONFIRM_ERROR_COPY.bank_verification_failed;
-  }
-
-  function pendingCopy(status: PendingBank["status"]): string {
-    if (status === "pending_automatic_verification") {
-      return "A small deposit is on the way. We'll verify it automatically. Check back in one business day. Starting over sends a new deposit.";
-    }
-    return "A $0.01 deposit is on the way. Come back in one business day and enter the 3-letter code. Starting over sends a new deposit.";
   }
 
   function setEmbedReady(ready: boolean): void {
@@ -554,11 +466,7 @@ export function attachPlaidBankUi({
   }
 
   function unlink(): void {
-    dismissedVerificationId =
-      pending?.id ?? linked?.verificationId ?? current.plaidVerificationId;
     linked = undefined;
-    pending = undefined;
-    codeEntry = false;
     mountGeneration += 1;
     cachedLinkToken = undefined;
     invalidTokenRemounts = 0;
@@ -587,7 +495,6 @@ export function attachPlaidBankUi({
       !iframeReady ||
       !requiresPlaid() ||
       linked ||
-      (pending && !codeEntry) ||
       destroyLink
     ) {
       return;
@@ -605,7 +512,6 @@ export function attachPlaidBankUi({
     // Plaid can call onExit before createEmbedded's promise resolves, so
     // the handler we are about to receive may already be dead.
     let invalidated = false;
-    const updateMode = codeEntry;
     if (preserveErrorOnNextMount) {
       preserveErrorOnNextMount = false;
     } else {
@@ -613,10 +519,7 @@ export function attachPlaidBankUi({
     }
     try {
       if (!cachedLinkToken) {
-        const minted = await requestPlaidLinkToken({
-          iframe,
-          plaidBankVerificationId: updateMode ? pending?.id : undefined,
-        });
+        const minted = await requestPlaidLinkToken({ iframe });
         if (superseded()) {
           return;
         }
@@ -641,53 +544,22 @@ export function attachPlaidBankUi({
         }
         const label = linkedBankLabelFromMetadata(metadata);
         const status = plaidVerificationStatusFromMetadata(metadata);
-        const outcome = plaidLinkOutcome(status);
         cachedLinkToken = undefined;
         invalidTokenRemounts = 0;
-        if (outcome === "failed") {
+        if (plaidLinkOutcome(status) !== "ready") {
           linked = undefined;
-          pending = undefined;
-          codeEntry = false;
           teardownEmbedded();
           preserveErrorOnNextMount = true;
-          setError(verificationFailureCopy(status));
+          setError(NOT_VERIFIED_COPY);
           syncSession();
           return;
         }
-        if (
-          outcome === "pending" &&
-          status &&
-          isPendingBankVerificationStatus(status)
-        ) {
-          void registerPending({
-            publicToken,
-            accountId,
-            status,
-            bankName: label.bankName,
-            last4: label.last4,
-          });
-          return;
-        }
-        const verificationId = codeEntry ? pending?.id : undefined;
-        pending = undefined;
-        codeEntry = false;
         setError(undefined);
-        linked = verificationId
-          ? {
-              credentials: { verification_id: verificationId },
-              bankName: label.bankName,
-              last4: label.last4,
-              verificationId,
-              verificationStatus: "manually_verified",
-            }
-          : {
-              credentials: {
-                public_token: publicToken,
-                account_id: accountId,
-              },
-              bankName: label.bankName,
-              last4: label.last4,
-            };
+        linked = {
+          credentials: { public_token: publicToken, account_id: accountId },
+          bankName: label.bankName,
+          last4: label.last4,
+        };
         teardownEmbedded();
         syncSession();
       };
@@ -696,15 +568,6 @@ export function attachPlaidBankUi({
           return;
         }
         if (error?.error_code !== "INVALID_LINK_TOKEN") {
-          if (updateMode) {
-            // Closing the overlay returns to the pending card, where
-            // "Enter deposit code" opens a fresh session.
-            invalidated = true;
-            cachedLinkToken = undefined;
-            codeEntry = false;
-            teardownEmbedded();
-            syncSession();
-          }
           return;
         }
         invalidated = true;
@@ -716,54 +579,31 @@ export function attachPlaidBankUi({
         if (invalidTokenRemounts >= MAX_INVALID_TOKEN_REMOUNTS) {
           setError("Could not connect bank.");
           setEmbedReady(true);
-          if (updateMode) {
-            codeEntry = false;
-            syncSession();
-          }
           return;
         }
         invalidTokenRemounts += 1;
         void ensureEmbedded();
       };
-      if (updateMode) {
-        // The overlay opens as soon as the script is ready, so check for a
-        // disconnect during the load before letting it.
-        await loadPlaidScript();
-        if (abort.signal.aborted || superseded()) {
-          return;
-        }
-      }
-      // Embedded Institution Search cannot run update mode, so code entry
-      // opens Link's overlay instead.
-      const destroy = updateMode
-        ? await openPlaidPopupLink({
-            token,
-            signal: abort.signal,
-            onSuccess,
-            onExit,
-          })
-        : await mountPlaidEmbeddedLink({
-            token,
-            target: targetEl,
-            signal: abort.signal,
-            onLoad: () => {
-              if (abort.signal.aborted) {
-                return;
-              }
-              clearFallbackReveal();
-              setEmbedReady(true);
-            },
-            onSuccess,
-            onExit,
-          });
+      const destroy = await mountPlaidEmbeddedLink({
+        token,
+        target: targetEl,
+        signal: abort.signal,
+        onLoad: () => {
+          if (abort.signal.aborted) {
+            return;
+          }
+          clearFallbackReveal();
+          setEmbedReady(true);
+        },
+        onSuccess,
+        onExit,
+      });
       if (superseded()) {
         destroy();
         return;
       }
       destroyLink = destroy;
-      if (!updateMode) {
-        startFallbackReveal();
-      }
+      startFallbackReveal();
       // Abort / invalid token / a completed link still drop the handler.
       // requireAchVerification going false does not — hide via syncSession
       // so toggling the host flag does not reload Institution Search.
@@ -782,11 +622,6 @@ export function attachPlaidBankUi({
         setError(message);
         setEmbedReady(true);
       }
-      if (updateMode && codeEntry) {
-        // Back to the pending card so "Enter deposit code" can retry.
-        codeEntry = false;
-        syncSession();
-      }
     } finally {
       mounting = false;
       if (remountRequested) {
@@ -796,156 +631,12 @@ export function attachPlaidBankUi({
     }
   }
 
-  async function registerPending({
-    publicToken,
-    accountId,
-    status,
-    bankName,
-    last4,
-  }: {
-    publicToken: string;
-    accountId: string;
-    status: PendingBank["status"];
-    bankName: string;
-    last4: string;
-  }): Promise<void> {
-    try {
-      const registered = await registerPlaidBankVerification({
-        iframe,
-        publicToken,
-        accountId,
-        verificationStatus: status,
-        institutionName: bankName,
-        mask: last4,
-      });
-      if (abort.signal.aborted) {
-        return;
-      }
-      pending = { id: registered.id, status, bankName, last4 };
-      linked = undefined;
-      codeEntry = false;
-      preserveErrorOnNextMount = false;
-      setError(undefined);
-      teardownEmbedded();
-      syncSession();
-    } catch (error) {
-      if (abort.signal.aborted) {
-        return;
-      }
-      teardownEmbedded();
-      preserveErrorOnNextMount = true;
-      setError(
-        error instanceof Error
-          ? error.message
-          : "Could not save bank verification.",
-      );
-      syncSession();
-    }
-  }
-
-  function applyRefreshed(
-    id: string,
-    refreshed: { status?: string; institutionName?: string; mask?: string },
-    openCodeEntry: boolean,
-  ): void {
-    const status = refreshed.status;
-    const outcome = plaidLinkOutcome(status);
-    const bankName =
-      refreshed.institutionName || pending?.bankName || "Bank account";
-    const last4 = refreshed.mask || pending?.last4 || "";
-    if (outcome === "failed") {
-      // Otherwise the stored id keeps the panel waiting to resume, and a
-      // new Link session never mounts.
-      dismissedVerificationId = id;
-      pending = undefined;
-      linked = undefined;
-      codeEntry = false;
-      preserveErrorOnNextMount = true;
-      setError(verificationFailureCopy(status));
-      syncSession();
-      return;
-    }
-    preserveErrorOnNextMount = false;
-    setError(undefined);
-    if (
-      outcome === "pending" &&
-      status &&
-      isPendingBankVerificationStatus(status)
-    ) {
-      pending = { id, status, bankName, last4 };
-      linked = undefined;
-      codeEntry = openCodeEntry && status === "pending_manual_verification";
-      syncSession();
-      return;
-    }
-    pending = undefined;
-    codeEntry = false;
-    linked = {
-      credentials: { verification_id: id },
-      bankName,
-      last4,
-      verificationId: id,
-      verificationStatus:
-        status === "manually_verified" ||
-        status === "automatically_verified" ||
-        status === "database_matched"
-          ? status
-          : "automatically_verified",
-    };
-    syncSession();
-  }
-
-  async function resumeVerification(id: string): Promise<void> {
-    try {
-      const refreshed = await refreshPlaidBankVerification({
-        iframe,
-        plaidBankVerificationId: id,
-      });
-      if (abort.signal.aborted) {
-        return;
-      }
-      applyRefreshed(id, refreshed, true);
-    } catch (error) {
-      if (abort.signal.aborted) {
-        return;
-      }
-      dismissedVerificationId = id;
-      preserveErrorOnNextMount = true;
-      setError(
-        error instanceof Error
-          ? error.message
-          : "Could not resume bank verification.",
-      );
-      syncSession();
-    }
-  }
-
-  function maybeResume(): void {
-    const id = current.plaidVerificationId;
-    if (
-      !iframeReady ||
-      !requiresPlaid() ||
-      !id ||
-      id === dismissedVerificationId ||
-      resumeHandledFor === id ||
-      linked ||
-      pending
-    ) {
-      return;
-    }
-    resumeHandledFor = id;
-    void resumeVerification(id);
-  }
-
   function syncSession(): void {
     const requiresVerification = requiresPlaid();
     setBankPlaidSession(iframe, {
       requiresVerification,
       plaid: requiresVerification ? linked?.credentials : undefined,
       clearLinked: unlink,
-      showConfirmError: (error) => {
-        setError(CONFIRM_ERROR_COPY[error]);
-      },
     });
 
     if (!requiresVerification) {
@@ -963,41 +654,14 @@ export function attachPlaidBankUi({
     panel.removeAttribute("aria-hidden");
     hideBankForm(true);
 
-    const waitingToResume =
-      Boolean(current.plaidVerificationId) &&
-      current.plaidVerificationId !== dismissedVerificationId &&
-      !linked &&
-      !pending;
-
     if (linked) {
       panel.dataset["mode"] = "linked";
-      disconnect.textContent = "Disconnect";
       linkedName.textContent = linked.bankName;
       linkedMeta.textContent = linked.last4
         ? `****${linked.last4}`
         : "Connected";
-    } else if (pending) {
-      panel.dataset["mode"] = "pending";
-      action.disabled = codeEntry;
-      disconnect.textContent = "Use a different bank";
-      linkedName.textContent = pending.bankName;
-      linkedMeta.textContent = pending.last4
-        ? `****${pending.last4}`
-        : "Pending";
-      pendingNote.textContent = pendingCopy(pending.status);
-      action.textContent =
-        pending.status === "pending_automatic_verification"
-          ? "Check verification"
-          : "Enter deposit code";
-      if (codeEntry) {
-        void ensureEmbedded();
-      }
-    } else if (waitingToResume) {
-      panel.dataset["mode"] = "embed";
-      maybeResume();
     } else {
       panel.dataset["mode"] = "embed";
-      disconnect.textContent = "Disconnect";
       void ensureEmbedded();
     }
     publishPlaidValidity();
@@ -1009,22 +673,10 @@ export function attachPlaidBankUi({
     }
     if (event.data.type === "IFRAME_READY") {
       iframeReady = true;
-      maybeResume();
     } else if (event.data.type !== "FORM_VALIDITY_CHANGE") {
       return;
     }
-    const resumeInFlight =
-      Boolean(current.plaidVerificationId) &&
-      current.plaidVerificationId !== dismissedVerificationId &&
-      !linked &&
-      !pending;
-    if (
-      requiresPlaid() &&
-      !linked &&
-      !pending &&
-      !destroyLink &&
-      !resumeInFlight
-    ) {
+    if (requiresPlaid() && !linked && !destroyLink) {
       void ensureEmbedded();
     }
   }
@@ -1034,36 +686,6 @@ export function attachPlaidBankUi({
 
   disconnect.addEventListener("click", () => {
     unlink();
-  });
-
-  action.addEventListener("click", () => {
-    if (!pending) {
-      return;
-    }
-    if (pending.status === "pending_automatic_verification") {
-      void refreshPlaidBankVerification({
-        iframe,
-        plaidBankVerificationId: pending.id,
-      })
-        .then((refreshed) => {
-          if (!pending) {
-            return;
-          }
-          applyRefreshed(pending.id, refreshed, false);
-        })
-        .catch((error: unknown) => {
-          setError(
-            error instanceof Error
-              ? error.message
-              : "Could not check verification.",
-          );
-        });
-      return;
-    }
-    codeEntry = true;
-    cachedLinkToken = undefined;
-    teardownEmbedded();
-    syncSession();
   });
 
   return {
@@ -1079,24 +701,6 @@ export function attachPlaidBankUi({
       }
       if ("onValidityChange" in patch) {
         current.onValidityChange = patch.onValidityChange;
-      }
-      if ("plaidVerificationId" in patch) {
-        const nextId = patch.plaidVerificationId;
-        if (nextId !== current.plaidVerificationId) {
-          current.plaidVerificationId = nextId;
-          resumeHandledFor = undefined;
-          if (nextId && nextId !== dismissedVerificationId) {
-            dismissedVerificationId = undefined;
-            if (!linked && !pending) {
-              // The resume may open update-mode Link for code entry, so a
-              // new session's Institution Search must not stay mounted.
-              mountGeneration += 1;
-              remountRequested = false;
-              cachedLinkToken = undefined;
-              teardownEmbedded();
-            }
-          }
-        }
       }
       if ("appearance" in patch) {
         current.appearance = patch.appearance;

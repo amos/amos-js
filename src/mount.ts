@@ -7,7 +7,7 @@ import {
 } from "./apple-pay";
 import {
   attachExternalBankAccountUi,
-  type ExternalBankAccountStateEvent,
+  type ExternalBankAccountUiOptions,
   getExternalBankAccountFormSrc,
 } from "./external-bank-account";
 import {
@@ -43,14 +43,9 @@ import {
 } from "./payment-method-form";
 import { attachPlaidBankUi } from "./plaid-bank-ui";
 import type {
-  Appearance,
-  OnboardingAppearance,
-  OnboardingCreateApplicationInput,
-  OnboardingCreateApplicationResult,
-  OnboardingOrganization,
-  OnboardingStateEvent,
-  OnboardingSubmittedEvent,
-} from "./types";
+  WalletButtonController,
+  WalletButtonListenerOptions,
+} from "./wallet-button";
 
 type Container = HTMLElement | string;
 
@@ -430,23 +425,15 @@ function mountPaymentMethodFormWithSkeleton({
   };
 }
 
-type WalletListenerOptions = {
-  height?: string;
-  onHeightChange?: (height: string) => void;
-  onAppearanceReady?: () => void;
-  onIframeReady?: () => void;
-  buttonProps?: {
-    buttonRadius?: number;
-    style?: Record<string, string | number | undefined>;
-  };
+/** The button attributes the skeleton reads its corner radius from. */
+type WalletSkeletonButtonProps = {
+  buttonRadius?: number;
+  style?: Record<string, string | number | undefined>;
 };
 
-type WalletListenerController<TOptions> = {
-  update: (patch: Partial<TOptions>) => void;
-  destroy: () => void;
-};
-
-function mountWalletButtonWithSkeleton<TOptions extends WalletListenerOptions>({
+function mountWalletButtonWithSkeleton<
+  TButtonProps extends WalletSkeletonButtonProps,
+>({
   host,
   iframe,
   listenerOptions,
@@ -455,17 +442,13 @@ function mountWalletButtonWithSkeleton<TOptions extends WalletListenerOptions>({
 }: {
   host: HTMLElement;
   iframe: HTMLIFrameElement;
-  listenerOptions: TOptions;
+  listenerOptions: WalletButtonListenerOptions<TButtonProps>;
   iframeStyle?: Partial<CSSStyleDeclaration>;
   attachListeners: (
     iframe: HTMLIFrameElement,
-    options: TOptions,
-  ) => WalletListenerController<TOptions>;
-}): {
-  iframe: HTMLIFrameElement;
-  update: (patch: Partial<TOptions>) => void;
-  destroy: () => void;
-} {
+    options: WalletButtonListenerOptions<TButtonProps>,
+  ) => WalletButtonController<TButtonProps>;
+}): WalletButtonController<TButtonProps> & { iframe: HTMLIFrameElement } {
   const initialHeight = listenerOptions.height ?? "48px";
   let skeletonOptions: WalletButtonSkeletonOptions = {
     height: initialHeight,
@@ -544,7 +527,7 @@ function mountWalletButtonWithSkeleton<TOptions extends WalletListenerOptions>({
       startFallbackReveal();
       currentOptions.onIframeReady?.();
     },
-  } as TOptions);
+  });
 
   wrapper.append(skeleton.element, iframe);
   host.appendChild(wrapper);
@@ -738,9 +721,9 @@ export type AmosBankAccountPaymentMethodFormOptions =
      */
     intent?: "payment" | "setup";
     /**
-     * Stored micro-deposit verification id from a previous
-     * `onValidityChange` event. Passing it opens code entry or a status
-     * check instead of starting a new Plaid Link session.
+     * @deprecated Ignored. This form only verifies a bank instantly, so
+     * there is no pending micro-deposit verification to resume. The option
+     * will be removed in the next breaking release.
      */
     plaidVerificationId?: string;
   };
@@ -773,7 +756,8 @@ export function mountAmosBankAccountPaymentMethodForm(
     billingAddressRequirement = "country",
     requireAchVerification = false,
     intent = "payment",
-    plaidVerificationId,
+    // Deprecated and ignored; kept out of the listener options.
+    plaidVerificationId: _plaidVerificationId,
     ...listenerOptions
   } = options;
 
@@ -803,7 +787,6 @@ export function mountAmosBankAccountPaymentMethodForm(
       renderToken,
       requireAchVerification,
       intent,
-      plaidVerificationId,
       appearance: listenerOptions.appearance,
       onValidityChange: listenerOptions.onValidityChange,
     },
@@ -828,37 +811,18 @@ export function mountAmosBankAccountPaymentMethodForm(
 /**
  * Options accepted by {@link mountAmosExternalBankAccountForm}.
  */
-export type AmosExternalBankAccountFormOptions = {
-  /**
-   * The Amos render token for the form. Any valid render token works; it
-   * doesn't need to allow a particular payment method.
-   *
-   * It is safe to pass this to the client. Create this on
-   * https://dashboard.amos.com.
-   */
-  renderToken: string;
-  /** The external bank account intent this form links. */
-  intentId: string;
-  /**
-   * Mint an embed token for the intent with your server's
-   * `POST /external_bank_account_intents/:id/embed_token`. Called before each
-   * call the iframe makes, because the token expires within seconds.
-   */
-  getEmbedToken: (intentId: string) => Promise<string>;
-  appearance?: Appearance;
-  /**
-   * Called with each screen the form shows, e.g. to hide your submit
-   * button once the account is `done`, or to poll with `refresh()`
-   * while it is `verifying`.
-   */
-  onStateChange?: (event: ExternalBankAccountStateEvent) => void;
-  /**
-   * True once the account holder is filled in and the bank step is
-   * done: a bank picked in Plaid, or the micro-deposit code entered.
-   */
-  onValidityChange?: (event: { isValid: boolean }) => void;
-  onEscapeKeyPressed?: () => void;
-};
+export type AmosExternalBankAccountFormOptions =
+  ExternalBankAccountUiOptions & {
+    /**
+     * The Amos render token for the form. Any valid render token works; it
+     * doesn't need to allow a particular payment method.
+     *
+     * It is safe to pass this to the client. Create this on
+     * https://dashboard.amos.com.
+     */
+    renderToken: string;
+    onEscapeKeyPressed?: () => void;
+  };
 
 /**
  * Controller returned by {@link mountAmosExternalBankAccountForm}.
@@ -957,51 +921,12 @@ export function mountAmosExternalBankAccountForm(
 /**
  * Options accepted by {@link mountAmosOnboarding}.
  */
-export type AmosOnboardingOptions = {
+export type AmosOnboardingOptions = OnboardingUiOptions & {
   /**
    * Any valid Amos render token. It pins the origins allowed to frame the
    * form and the environment. Safe to pass to the client.
    */
   renderToken: string;
-  /**
-   * The legal entity application to fill in. Omit it (or pass `null`) to
-   * start a new one with `createApplication`. Changing it remounts.
-   */
-  applicationId?: string | null;
-  /**
-   * Mint an embed token for the application with your server's
-   * `POST /legal_entity_applications/:id/embed_token`. Called before each
-   * call the iframe makes, because the token expires within seconds.
-   */
-  getEmbedToken: (applicationId: string) => Promise<string>;
-  /**
-   * Create the application with your server's
-   * `POST /legal_entity_applications`, using `application` as the body: the
-   * legal name and entity type from the start screen. Required when there
-   * is no `applicationId`. Resolve with the API's 422 `errors` to show them
-   * on the form. `organization` is what the applicant chose there (name,
-   * organization type, category), for your own records; it is `undefined`
-   * for a government agency.
-   */
-  createApplication?: (
-    application: OnboardingCreateApplicationInput,
-    organization?: OnboardingOrganization,
-  ) => Promise<OnboardingCreateApplicationResult>;
-  /** Called once `createApplication` returns an id. Save it to resume later. */
-  onApplicationCreated?: (event: { applicationId: string }) => void;
-  /**
-   * Theme variables, fonts and per-part rules, as on the payment forms,
-   * plus the parts only this form has (`.Button--primary`, `.Notice`,
-   * `.PickerItem`, …). Update it with `update({ appearance })`.
-   */
-  appearance?: OnboardingAppearance;
-  /**
-   * Called after every read and save with the application's state, the
-   * screen shown, and the requirements still open. Holds no field values.
-   */
-  onStateChange?: (event: OnboardingStateEvent) => void;
-  /** Called when the applicant submits or resubmits. Verify with the webhook. */
-  onSubmitted?: (event: OnboardingSubmittedEvent) => void;
 };
 
 /**
@@ -1056,7 +981,7 @@ export function mountAmosOnboarding(
 
   const ui = attachOnboardingUi({
     iframe,
-    options: onboardingUiOptions(options),
+    options,
   });
 
   return {
@@ -1075,13 +1000,6 @@ export function mountAmosOnboarding(
       iframeMount.destroy();
     },
   };
-}
-
-function onboardingUiOptions(
-  options: AmosOnboardingOptions,
-): OnboardingUiOptions {
-  const { renderToken: _renderToken, ...rest } = options;
-  return rest;
 }
 
 /**

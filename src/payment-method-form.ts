@@ -10,6 +10,7 @@ import {
   updateDefaultValues as sendUpdateDefaultValues,
 } from "./messaging";
 import { getBankPlaidSession } from "./plaid-session";
+import { createSentPayloads } from "./sent-payloads";
 import type {
   Appearance,
   Message,
@@ -268,18 +269,29 @@ export function attachPaymentMethodFormListeners(
   // about:blank. Queue until IFRAME_READY so postMessage targetOrigin matches.
   let ready = false;
   let pendingFocus: PaymentMethodFormField | undefined;
+  // What the iframe was last sent, so an `update()` that changes nothing
+  // does not make it re-apply fonts and rules or overwrite customer edits.
+  const sent = createSentPayloads();
   const handshakeReload = armIframeHandshakeReload(iframe, {
     onBeforeReload: () => {
       ready = false;
     },
   });
 
-  function sendQueuedDefaultValues(): void {
-    if (current.defaultValues !== undefined) {
-      sendUpdateDefaultValues({
-        iframe,
-        defaultValues: current.defaultValues,
-      });
+  function sendAppearance(initial: boolean): void {
+    if (!sent.changed("appearance", current.appearance ?? {})) {
+      return;
+    }
+    sendUpdateAppearance({
+      iframe,
+      appearance: appearanceWithDefaults(current.appearance, { initial }),
+    });
+  }
+
+  function sendDefaultValues(): void {
+    const defaultValues = current.defaultValues ?? {};
+    if (sent.changed("defaultValues", defaultValues)) {
+      sendUpdateDefaultValues({ iframe, defaultValues });
     }
   }
 
@@ -306,29 +318,19 @@ export function attachPaymentMethodFormListeners(
       case "IFRAME_READY":
         handshakeReload.noteReady();
         ready = true;
+        // A freshly loaded iframe has none of the earlier state.
+        sent.reset();
         sendParentReadyMessage(iframe);
-        sendUpdateAppearance({
-          iframe,
-          appearance: appearanceWithDefaults(current.appearance, {
-            initial: true,
-          }),
-        });
-        sendQueuedDefaultValues();
+        sendAppearance(true);
+        if (current.defaultValues !== undefined) {
+          sendDefaultValues();
+        }
         sendQueuedFocus();
         current.onIframeReady?.();
         break;
 
       case "UPDATE_HEIGHT":
         current.onHeightChange?.(event.data.height);
-        break;
-
-      case "UPDATE_APPEARANCE":
-        sendUpdateAppearance({
-          iframe,
-          appearance: appearanceWithDefaults(event.data.appearance, {
-            initial: false,
-          }),
-        });
         break;
 
       case "UPDATED_APPEARANCE":
@@ -371,18 +373,10 @@ export function attachPaymentMethodFormListeners(
       const hadDefaultValues = "defaultValues" in patch;
       current = { ...current, ...patch };
       if (hadAppearance && ready) {
-        sendUpdateAppearance({
-          iframe,
-          appearance: appearanceWithDefaults(current.appearance, {
-            initial: false,
-          }),
-        });
+        sendAppearance(false);
       }
       if (hadDefaultValues && ready) {
-        sendUpdateDefaultValues({
-          iframe,
-          defaultValues: current.defaultValues ?? {},
-        });
+        sendDefaultValues();
       }
     },
     focus(field) {

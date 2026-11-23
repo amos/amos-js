@@ -1,26 +1,34 @@
 import { embedIframeSearchParams } from "./embed-src";
 import { isMessageFromEmbedIframe } from "./iframe-message";
 import { getEmbedOrigin } from "./jwt";
-import { getIframeTargetOrigin } from "./messaging";
+import { post as postToIframe } from "./messaging";
 import { openPlaidPopupLink, plaidAccountIdFromMetadata } from "./plaid";
-import {
-  createMessage,
-  type Message,
-  type OnboardingAppearance,
-  type OnboardingCreateApplicationInput,
-  type OnboardingCreateApplicationResult,
-  type OnboardingOrganization,
-  type OnboardingStateEvent,
-  type OnboardingSubmittedEvent,
+import type {
+  Message,
+  OnboardingAppearance,
+  OnboardingCreateApplicationInput,
+  OnboardingCreateApplicationResult,
+  OnboardingOrganization,
+  OnboardingStateEvent,
+  OnboardingSubmittedEvent,
 } from "./types";
 
+/**
+ * What the onboarding form needs from the host page. The mount options are
+ * these plus the render token.
+ */
 export type OnboardingUiOptions = {
   /**
-   * The legal entity application to show. Omit it (or pass `null`) to start
-   * a new one: the form opens on its start screen, then calls
+   * The legal entity application to fill in. Omit it (or pass `null`) to
+   * start a new one: the form opens on its start screen, then calls
    * `createApplication`.
    */
   applicationId?: string | null;
+  /**
+   * Theme variables, fonts and per-part rules, as on the payment forms,
+   * plus the parts only this form has (`.Button--primary`, `.Notice`,
+   * `.PickerItem`, …). Update it with `update({ appearance })`.
+   */
   appearance?: OnboardingAppearance;
   /**
    * Mint an embed token for the application with your server's
@@ -45,7 +53,7 @@ export type OnboardingUiOptions = {
   onApplicationCreated?: (event: { applicationId: string }) => void;
   /**
    * Called after every read and save with the application's state, the
-   * screen shown, and the requirements still open. No field values.
+   * screen shown, and the requirements still open. Holds no field values.
    */
   onStateChange?: (event: OnboardingStateEvent) => void;
   /** Called when the applicant submits or resubmits. Verify with the webhook. */
@@ -89,13 +97,7 @@ export function attachOnboardingUi({
   let creating: Promise<OnboardingCreateApplicationResult> | undefined;
 
   function post(message: Message): void {
-    if (!iframe.contentWindow) {
-      return;
-    }
-    iframe.contentWindow.postMessage(
-      createMessage(message),
-      getIframeTargetOrigin(iframe),
-    );
+    postToIframe(iframe, message);
   }
 
   function sendApplication(): void {

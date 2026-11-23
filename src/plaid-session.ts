@@ -1,15 +1,10 @@
-import type {
-  BankVerificationConfirmError,
-  PlaidConfirmCredentials,
-} from "./types";
+import type { PlaidCredentials } from "./plaid";
 
 type BankPlaidSession = {
   requiresVerification: boolean;
-  plaid?: PlaidConfirmCredentials;
+  plaid?: PlaidCredentials;
   /** Drop linked Plaid credentials and restore Embedded Link. */
   clearLinked?: () => void;
-  /** Paint a micro-deposit confirm failure on the Plaid panel. */
-  showConfirmError?: (error: BankVerificationConfirmError) => void;
 };
 
 const sessions = new WeakMap<HTMLIFrameElement, BankPlaidSession>();
@@ -37,10 +32,4 @@ export function clearBankPlaidSession(
     return;
   }
   sessions.delete(iframe);
-}
-
-export function getBankPlaidCredentials(
-  iframe: HTMLIFrameElement | null | undefined,
-): PlaidConfirmCredentials | undefined {
-  return getBankPlaidSession(iframe)?.plaid;
 }

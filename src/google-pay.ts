@@ -1,26 +1,14 @@
 /// <reference types="googlepay" />
 
 import type { components } from "@amos.com/node";
-import { appearanceWithDefaults } from "./appearance-defaults";
 import { embedIframeSearchParams } from "./embed-src";
-import { armIframeHandshakeReload } from "./handshake-reload";
-import { isMessageFromEmbedIframe } from "./iframe-message";
 import { getEmbedOrigin } from "./jwt";
+import { updateGooglePayButton } from "./messaging";
+import type { GooglePayButtonElementProps } from "./types";
 import {
-  confirmPayment,
-  sendParentReadyMessage,
-  updateAmount as sendUpdateAmount,
-  updateAppearance as sendUpdateAppearance,
-  updateGooglePayButton as sendUpdateGooglePayButton,
-  updateMerchantName as sendUpdateMerchantName,
-} from "./messaging";
-import type {
-  ConfirmPaymentResult,
-  GooglePayButtonElementProps,
-  Message,
-  WalletContactRequirements,
-  WalletCustomerCreateAttributes,
-} from "./types";
+  attachWalletButtonListeners,
+  type WalletButtonListenerOptions,
+} from "./wallet-button";
 
 /**
  * Build the iframe `src` URL for the embedded Google Pay button.
@@ -39,59 +27,14 @@ export function getGooglePayButtonInitialHeight(): string {
 
 /**
  * Options accepted by {@link attachGooglePayButtonListeners}.
+ *
+ * `buttonProps` are native Google Pay button attributes and inner style.
+ * Omitted fields keep Amos paint defaults (`buttonType: "plain"`,
+ * `buttonSizeMode: "fill"`). Compact: `buttonSizeMode: "static"` and
+ * `style.width`.
  */
-export type GooglePayButtonListenerOptions = WalletContactRequirements & {
-  /**
-   * Major-currency decimal string shown in the Google Pay sheet
-   * (e.g. `"50.00"` for $50.00). Converted to cents in
-   * `paymentIntentCreateAttributes.amount`.
-   */
-  amount: string;
-  /** A user-visible merchant name. */
-  merchantName: string;
-  /**
-   * Painted Google Pay button height. CSS length (e.g. `"48px"`).
-   * @default "48px"
-   */
-  height?: string;
-  /**
-   * Native Google Pay button attributes and inner style. Omitted fields
-   * keep Amos paint defaults (`buttonType: "plain"`,
-   * `buttonSizeMode: "fill"`). The button fills the iframe — size the
-   * mount slot, not the button. Compact: `buttonSizeMode: "static"` and
-   * `style.width`.
-   */
-  buttonProps?: GooglePayButtonElementProps;
-  /**
-   * Called whenever the iframe asks the host page to resize it. Update
-   * the iframe's `height` style here.
-   */
-  onHeightChange?: (height: string) => void;
-  /**
-   * Called once the iframe has applied the requested appearance and is
-   * ready to be revealed.
-   */
-  onAppearanceReady?: () => void;
-  /**
-   * Called when the iframe posts `IFRAME_READY` (embed JS is running).
-   */
-  onIframeReady?: () => void;
-  /**
-   * Called when the buyer authorizes in the Google Pay sheet. Create a
-   * payment intent on your server, then `await confirmPayment(token)`.
-   * `customerCreateAttributes` is {@link WalletCustomerCreateAttributes},
-   * not Amos `CreateCustomerInput`.
-   */
-  onConfirm: ({
-    paymentIntentCreateAttributes,
-    customerCreateAttributes,
-    confirmPayment,
-  }: {
-    paymentIntentCreateAttributes: components["schemas"]["CreatePaymentIntentInput"];
-    customerCreateAttributes: WalletCustomerCreateAttributes;
-    confirmPayment: (token: string) => Promise<ConfirmPaymentResult>;
-  }) => Promise<ConfirmPaymentResult>;
-};
+export type GooglePayButtonListenerOptions =
+  WalletButtonListenerOptions<GooglePayButtonElementProps>;
 
 /**
  * Controller returned by {@link attachGooglePayButtonListeners} and
@@ -122,119 +65,19 @@ export type GooglePayButtonController = {
  */
 export function attachGooglePayButtonListeners(
   iframe: HTMLIFrameElement,
-  { height = "48px", ...options }: GooglePayButtonListenerOptions,
+  options: GooglePayButtonListenerOptions,
 ): GooglePayButtonController {
-  let current: GooglePayButtonListenerOptions = {
-    ...options,
-    height,
-  };
-  // React calls `update()` on first paint, before the iframe has left
-  // about:blank. Queue until IFRAME_READY so postMessage targetOrigin matches.
-  let ready = false;
-  const handshakeReload = armIframeHandshakeReload(iframe, {
-    onBeforeReload: () => {
-      ready = false;
+  return attachWalletButtonListeners(iframe, options, {
+    sendButton: ({ height, props, phoneRequired, shippingAddressRequired }) => {
+      updateGooglePayButton({
+        iframe,
+        height,
+        props: props ?? {},
+        phoneRequired,
+        shippingAddressRequired,
+      });
     },
   });
-
-  function pushAmount() {
-    sendUpdateAmount({ iframe, amount: current.amount });
-  }
-
-  function pushMerchantName() {
-    sendUpdateMerchantName({ iframe, merchantName: current.merchantName });
-  }
-
-  function pushButtonProps() {
-    sendUpdateGooglePayButton({
-      iframe,
-      height: current.height ?? "48px",
-      props: current.buttonProps ?? {},
-      phoneRequired: current.phoneRequired,
-      shippingAddressRequired: current.shippingAddressRequired,
-    });
-  }
-
-  function handleMessage(event: MessageEvent<Message>) {
-    if (!isMessageFromEmbedIframe(event, iframe)) {
-      return;
-    }
-
-    switch (event.data.type) {
-      case "IFRAME_READY":
-        handshakeReload.noteReady();
-        ready = true;
-        sendParentReadyMessage(iframe);
-        sendUpdateAppearance({
-          iframe,
-          appearance: appearanceWithDefaults({}, { initial: true }),
-        });
-        pushAmount();
-        pushMerchantName();
-        pushButtonProps();
-        current.onIframeReady?.();
-        break;
-
-      case "UPDATE_HEIGHT":
-        current.onHeightChange?.(event.data.height);
-        break;
-
-      case "UPDATE_APPEARANCE":
-        sendUpdateAppearance({
-          iframe,
-          appearance: appearanceWithDefaults(event.data.appearance, {
-            initial: false,
-          }),
-        });
-        break;
-
-      case "UPDATED_APPEARANCE":
-        current.onAppearanceReady?.();
-        break;
-
-      case "CREATE_PAYMENT_INTENT":
-        void current
-          .onConfirm({
-            paymentIntentCreateAttributes:
-              event.data.paymentIntentCreateAttributes,
-            customerCreateAttributes: event.data.customerCreateAttributes,
-            confirmPayment: (token) => confirmPayment({ iframe, token }),
-          })
-          .catch(() => ({ status: "failed" as const }));
-        break;
-    }
-  }
-
-  window.addEventListener("message", handleMessage);
-
-  return {
-    update(patch) {
-      const hadAmount = "amount" in patch;
-      const hadMerchantName = "merchantName" in patch;
-      const hadButtonProps =
-        "height" in patch ||
-        "buttonProps" in patch ||
-        "phoneRequired" in patch ||
-        "shippingAddressRequired" in patch;
-      current = { ...current, ...patch };
-      if (!ready) {
-        return;
-      }
-      if (hadAmount) {
-        pushAmount();
-      }
-      if (hadMerchantName) {
-        pushMerchantName();
-      }
-      if (hadButtonProps) {
-        pushButtonProps();
-      }
-    },
-    destroy() {
-      handshakeReload.cancel();
-      window.removeEventListener("message", handleMessage);
-    },
-  };
 }
 
 /**

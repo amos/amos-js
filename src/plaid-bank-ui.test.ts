@@ -1,9 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import {
-  refreshPlaidBankVerification,
-  registerPlaidBankVerification,
-  requestPlaidLinkToken,
-} from "./messaging";
+import { requestPlaidLinkToken } from "./messaging";
 import type { PlaidLinkOnSuccessMetadata } from "./plaid";
 import { attachPlaidBankUi } from "./plaid-bank-ui";
 import { createMessage } from "./types";
@@ -18,18 +14,9 @@ type MountHandlers = {
   signal?: AbortSignal;
 };
 
-const {
-  destroyLink,
-  destroyPopup,
-  mountPlaidEmbeddedLink,
-  openPlaidPopupLink,
-  lastMount,
-  lastPopup,
-} = vi.hoisted(() => {
+const { destroyLink, mountPlaidEmbeddedLink, lastMount } = vi.hoisted(() => {
   const destroyLink = vi.fn();
-  const destroyPopup = vi.fn();
   const lastMount: { current?: MountHandlers } = {};
-  const lastPopup: { current?: MountHandlers } = {};
   const mountPlaidEmbeddedLink = vi.fn(async (config: MountHandlers) => {
     lastMount.current = config;
     if (config.signal?.aborted) {
@@ -38,18 +25,7 @@ const {
     config.onLoad?.();
     return destroyLink;
   });
-  const openPlaidPopupLink = vi.fn(async (config: MountHandlers) => {
-    lastPopup.current = config;
-    return destroyPopup;
-  });
-  return {
-    destroyLink,
-    destroyPopup,
-    mountPlaidEmbeddedLink,
-    openPlaidPopupLink,
-    lastMount,
-    lastPopup,
-  };
+  return { destroyLink, mountPlaidEmbeddedLink, lastMount };
 });
 
 vi.mock("./messaging", async (importOriginal) => {
@@ -57,16 +33,6 @@ vi.mock("./messaging", async (importOriginal) => {
   return {
     ...actual,
     requestPlaidLinkToken: vi.fn(async () => "link-sandbox-token"),
-    registerPlaidBankVerification: vi.fn(async () => ({
-      id: "ver_123",
-      status: "pending_manual_verification",
-    })),
-    refreshPlaidBankVerification: vi.fn(async () => ({
-      id: "ver_123",
-      status: "pending_manual_verification",
-      institutionName: "Synovus",
-      mask: "1234",
-    })),
   };
 });
 
@@ -76,7 +42,6 @@ vi.mock("./plaid", async (importOriginal) => {
     ...actual,
     loadPlaidScript: vi.fn(async () => {}),
     mountPlaidEmbeddedLink,
-    openPlaidPopupLink,
   };
 });
 
@@ -117,12 +82,8 @@ function signalIframeReady(iframe: HTMLIFrameElement): void {
 describe("attachPlaidBankUi requireAchVerification", () => {
   beforeEach(() => {
     destroyLink.mockClear();
-    destroyPopup.mockClear();
     mountPlaidEmbeddedLink.mockClear();
-    openPlaidPopupLink.mockClear();
     lastMount.current = undefined;
-    lastPopup.current = undefined;
-    vi.mocked(registerPlaidBankVerification).mockClear();
     vi.mocked(requestPlaidLinkToken).mockClear();
   });
 
@@ -161,362 +122,88 @@ describe("attachPlaidBankUi requireAchVerification", () => {
     expect(destroyLink).toHaveBeenCalledTimes(1);
   });
 
-  test("pending micro-deposit success is not a valid bank", async () => {
-    const { host, iframe, panel } = mountHost();
-    const onValidityChange = vi.fn();
+  async function mountReady(onValidityChange = vi.fn()) {
+    const mounted = mountHost();
     const ui = attachPlaidBankUi({
-      host,
-      iframe,
+      host: mounted.host,
+      iframe: mounted.iframe,
       options: {
         renderToken: unsignedJwt({}),
         requireAchVerification: true,
         onValidityChange,
       },
     });
-
-    signalIframeReady(iframe);
+    signalIframeReady(mounted.iframe);
     await vi.waitFor(() => {
       expect(lastMount.current?.onSuccess).toBeTypeOf("function");
     });
+    const errorText = () =>
+      mounted.panel()?.querySelector(".amos-js-plaid-error")?.textContent;
+    return { ...mounted, ui, onValidityChange, errorText };
+  }
+
+  test("an instant link is a valid bank and can be disconnected", async () => {
+    const { ui, panel, onValidityChange } = await mountReady();
 
     lastMount.current?.onSuccess?.("public-sandbox", {
       institution: { name: "Synovus" },
       account_id: "acc_123",
-      accounts: [
-        {
-          id: "acc_123",
-          mask: "1234",
-          verification_status: "pending_manual_verification",
-        },
-      ],
+      accounts: [{ id: "acc_123", mask: "1234" }],
     });
 
-    await vi.waitFor(() => {
-      expect(registerPlaidBankVerification).toHaveBeenCalledWith(
-        expect.objectContaining({
-          publicToken: "public-sandbox",
-          accountId: "acc_123",
-          verificationStatus: "pending_manual_verification",
-        }),
-      );
-    });
-    expect(panel()?.dataset["mode"]).toBe("pending");
-    expect(onValidityChange).toHaveBeenCalledWith({
-      isValid: false,
-      bankVerification: {
-        id: "ver_123",
-        status: "pending_manual_verification",
-      },
-    });
-    expect(onValidityChange).not.toHaveBeenCalledWith(
-      expect.objectContaining({ isValid: true }),
-    );
-
-    ui.destroy();
-  });
-
-  test("verification_failed shows an error and stays invalid", async () => {
-    const { host, iframe, panel } = mountHost();
-    const onValidityChange = vi.fn();
-    const ui = attachPlaidBankUi({
-      host,
-      iframe,
-      options: {
-        renderToken: unsignedJwt({}),
-        requireAchVerification: true,
-        onValidityChange,
-      },
-    });
-
-    signalIframeReady(iframe);
-    await vi.waitFor(() => {
-      expect(lastMount.current?.onSuccess).toBeTypeOf("function");
-    });
-
-    lastMount.current?.onSuccess?.("public-sandbox", {
-      account_id: "acc_123",
-      accounts: [{ id: "acc_123", verification_status: "verification_failed" }],
-    });
-
-    await vi.waitFor(() => {
-      expect(
-        panel()?.querySelector(".amos-js-plaid-error")?.textContent,
-      ).toMatch(/failed/i);
-    });
-    expect(registerPlaidBankVerification).not.toHaveBeenCalled();
-    expect(onValidityChange).not.toHaveBeenCalledWith(
-      expect.objectContaining({ isValid: true }),
-    );
-
-    ui.destroy();
-  });
-
-  test("plaidVerificationId requests an update-mode token for manual verification", async () => {
-    const { host, iframe } = mountHost();
-    const ui = attachPlaidBankUi({
-      host,
-      iframe,
-      options: {
-        renderToken: unsignedJwt({}),
-        requireAchVerification: true,
-        plaidVerificationId: "ver_saved",
-      },
-    });
-
-    signalIframeReady(iframe);
-    await vi.waitFor(() => {
-      expect(requestPlaidLinkToken).toHaveBeenCalledWith(
-        expect.objectContaining({ plaidBankVerificationId: "ver_saved" }),
-      );
-    });
-
-    ui.destroy();
-  });
-
-  test("a failed resume lets the customer connect a bank again", async () => {
-    vi.mocked(refreshPlaidBankVerification).mockResolvedValueOnce({
-      id: "ver_saved",
-      status: "verification_expired",
-    });
-    const { host, iframe, panel } = mountHost();
-    const ui = attachPlaidBankUi({
-      host,
-      iframe,
-      options: {
-        renderToken: unsignedJwt({}),
-        requireAchVerification: true,
-        plaidVerificationId: "ver_saved",
-      },
-    });
-
-    signalIframeReady(iframe);
-    await vi.waitFor(() => {
-      expect(mountPlaidEmbeddedLink).toHaveBeenCalledTimes(1);
-    });
-    expect(requestPlaidLinkToken).toHaveBeenCalledWith(
-      expect.objectContaining({ plaidBankVerificationId: undefined }),
-    );
-    expect(panel()?.dataset["mode"]).toBe("embed");
+    expect(panel()?.dataset["mode"]).toBe("linked");
     expect(
-      panel()?.querySelector(".amos-js-plaid-error")?.textContent,
-    ).not.toBe("");
-
-    ui.destroy();
-  });
-
-  test("a late plaidVerificationId replaces Institution Search with code entry", async () => {
-    const { host, iframe } = mountHost();
-    const ui = attachPlaidBankUi({
-      host,
-      iframe,
-      options: {
-        renderToken: unsignedJwt({}),
-        requireAchVerification: true,
-      },
-    });
-
-    signalIframeReady(iframe);
-    await vi.waitFor(() => {
-      expect(mountPlaidEmbeddedLink).toHaveBeenCalledTimes(1);
-    });
-
-    ui.update({ plaidVerificationId: "ver_saved" });
-
-    expect(destroyLink).toHaveBeenCalled();
-    await vi.waitFor(() => {
-      expect(requestPlaidLinkToken).toHaveBeenLastCalledWith(
-        expect.objectContaining({ plaidBankVerificationId: "ver_saved" }),
-      );
-    });
-    await vi.waitFor(() => {
-      expect(openPlaidPopupLink).toHaveBeenCalledTimes(1);
-    });
-    expect(mountPlaidEmbeddedLink).toHaveBeenCalledTimes(1);
-
-    ui.destroy();
-  });
-
-  test("deposit code entry opens update-mode Link as an overlay", async () => {
-    const { host, iframe, panel } = mountHost();
-    const ui = attachPlaidBankUi({
-      host,
-      iframe,
-      options: {
-        renderToken: unsignedJwt({}),
-        requireAchVerification: true,
-      },
-    });
-    const action = () =>
-      panel()?.querySelector<HTMLButtonElement>(".amos-js-plaid-action");
-
-    signalIframeReady(iframe);
-    await vi.waitFor(() => {
-      expect(lastMount.current?.onSuccess).toBeTypeOf("function");
-    });
-    lastMount.current?.onSuccess?.("public-sandbox", {
-      account_id: "acc_123",
-      accounts: [
-        {
-          id: "acc_123",
-          mask: "1234",
-          verification_status: "pending_manual_verification",
-        },
-      ],
-    });
-    await vi.waitFor(() => {
-      expect(panel()?.dataset["mode"]).toBe("pending");
-    });
-
-    action()?.click();
-
-    await vi.waitFor(() => {
-      expect(openPlaidPopupLink).toHaveBeenCalledTimes(1);
-    });
-    expect(requestPlaidLinkToken).toHaveBeenLastCalledWith(
-      expect.objectContaining({ plaidBankVerificationId: "ver_123" }),
-    );
-    expect(mountPlaidEmbeddedLink).toHaveBeenCalledTimes(1);
-    expect(panel()?.dataset["mode"]).toBe("pending");
-    expect(action()?.disabled).toBe(true);
-
-    lastPopup.current?.onExit?.(null);
-
-    expect(destroyPopup).toHaveBeenCalledTimes(1);
-    expect(panel()?.dataset["mode"]).toBe("pending");
-    expect(action()?.disabled).toBe(false);
-
-    ui.destroy();
-  });
-
-  test("a failed code entry open lets the customer retry", async () => {
-    const { host, iframe, panel } = mountHost();
-    const ui = attachPlaidBankUi({
-      host,
-      iframe,
-      options: {
-        renderToken: unsignedJwt({}),
-        requireAchVerification: true,
-      },
-    });
-    const action = () =>
-      panel()?.querySelector<HTMLButtonElement>(".amos-js-plaid-action");
-
-    signalIframeReady(iframe);
-    await vi.waitFor(() => {
-      expect(lastMount.current?.onSuccess).toBeTypeOf("function");
-    });
-    lastMount.current?.onSuccess?.("public-sandbox", {
-      account_id: "acc_123",
-      accounts: [
-        {
-          id: "acc_123",
-          mask: "1234",
-          verification_status: "pending_manual_verification",
-        },
-      ],
-    });
-    await vi.waitFor(() => {
-      expect(panel()?.dataset["mode"]).toBe("pending");
-    });
-
-    vi.mocked(requestPlaidLinkToken).mockRejectedValueOnce(
-      new Error("Timed out waiting for the bank form."),
-    );
-    action()?.click();
-
-    await vi.waitFor(() => {
-      expect(action()?.disabled).toBe(false);
-    });
-    expect(panel()?.dataset["mode"]).toBe("pending");
-    expect(panel()?.querySelector(".amos-js-plaid-error")?.textContent).toMatch(
-      /timed out/i,
-    );
-    expect(openPlaidPopupLink).not.toHaveBeenCalled();
-
-    action()?.click();
-    await vi.waitFor(() => {
-      expect(openPlaidPopupLink).toHaveBeenCalledTimes(1);
-    });
-
-    ui.destroy();
-  });
-
-  test("disconnecting while code entry loads mounts Institution Search", async () => {
-    const { host, iframe, panel } = mountHost();
-    const ui = attachPlaidBankUi({
-      host,
-      iframe,
-      options: {
-        renderToken: unsignedJwt({}),
-        requireAchVerification: true,
-      },
-    });
-
-    signalIframeReady(iframe);
-    await vi.waitFor(() => {
-      expect(lastMount.current?.onSuccess).toBeTypeOf("function");
-    });
-    lastMount.current?.onSuccess?.("public-sandbox", {
-      account_id: "acc_123",
-      accounts: [
-        {
-          id: "acc_123",
-          mask: "1234",
-          verification_status: "pending_manual_verification",
-        },
-      ],
-    });
-    await vi.waitFor(() => {
-      expect(panel()?.dataset["mode"]).toBe("pending");
-    });
-
-    let resolveToken: (token: string) => void = () => {};
-    vi.mocked(requestPlaidLinkToken).mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveToken = resolve;
-        }),
-    );
-    panel()?.querySelector<HTMLButtonElement>(".amos-js-plaid-action")?.click();
-    await vi.waitFor(() => {
-      expect(requestPlaidLinkToken).toHaveBeenLastCalledWith(
-        expect.objectContaining({ plaidBankVerificationId: "ver_123" }),
-      );
-    });
+      panel()?.querySelector(".amos-js-plaid-linked-name")?.textContent,
+    ).toBe("Synovus");
+    expect(onValidityChange).toHaveBeenLastCalledWith({ isValid: true });
 
     panel()
-      ?.querySelector<HTMLButtonElement>(
-        ".amos-js-plaid-linked .amos-js-plaid-disconnect",
-      )
+      ?.querySelector<HTMLButtonElement>(".amos-js-plaid-disconnect")
       ?.click();
-    resolveToken("link-update-token");
 
+    expect(panel()?.dataset["mode"]).toBe("embed");
+    expect(onValidityChange).toHaveBeenLastCalledWith({ isValid: false });
     await vi.waitFor(() => {
       expect(mountPlaidEmbeddedLink).toHaveBeenCalledTimes(2);
     });
-    expect(openPlaidPopupLink).not.toHaveBeenCalled();
-    expect(panel()?.dataset["mode"]).toBe("embed");
 
     ui.destroy();
   });
 
-  test("a pending handoff clears an earlier failure", async () => {
-    const { host, iframe, panel } = mountHost();
-    const ui = attachPlaidBankUi({
-      host,
-      iframe,
-      options: {
-        renderToken: unsignedJwt({}),
-        requireAchVerification: true,
-      },
-    });
-    const errorText = () =>
-      panel()?.querySelector(".amos-js-plaid-error")?.textContent;
+  test.each([
+    "pending_manual_verification",
+    "pending_automatic_verification",
+    "verification_failed",
+    "verification_expired",
+  ])("a %s handoff shows an error and stays invalid", async (status) => {
+    const { ui, panel, onValidityChange, errorText } = await mountReady();
 
-    signalIframeReady(iframe);
-    await vi.waitFor(() => {
-      expect(mountPlaidEmbeddedLink).toHaveBeenCalledTimes(1);
+    lastMount.current?.onSuccess?.("public-sandbox", {
+      account_id: "acc_123",
+      accounts: [{ id: "acc_123", mask: "1234", verification_status: status }],
     });
+
+    await vi.waitFor(() => {
+      expect(mountPlaidEmbeddedLink).toHaveBeenCalledTimes(2);
+    });
+    expect(panel()?.dataset["mode"]).toBe("embed");
+    expect(errorText()).toMatch(/could not be verified/i);
+    expect(onValidityChange).not.toHaveBeenCalledWith(
+      expect.objectContaining({ isValid: true }),
+    );
+    expect(onValidityChange).not.toHaveBeenCalledWith(
+      expect.objectContaining({ bankVerification: expect.anything() }),
+    );
+    expect(requestPlaidLinkToken).toHaveBeenLastCalledWith({
+      iframe: expect.anything(),
+    });
+
+    ui.destroy();
+  });
+
+  test("an instant link clears an earlier failure", async () => {
+    const { ui, panel, errorText } = await mountReady();
+
     lastMount.current?.onSuccess?.("public-sandbox", {
       account_id: "acc_123",
       accounts: [{ id: "acc_123", verification_status: "verification_failed" }],
@@ -524,22 +211,14 @@ describe("attachPlaidBankUi requireAchVerification", () => {
     await vi.waitFor(() => {
       expect(mountPlaidEmbeddedLink).toHaveBeenCalledTimes(2);
     });
-    expect(errorText()).toMatch(/failed/i);
+    expect(errorText()).not.toBe("");
 
     lastMount.current?.onSuccess?.("public-sandbox", {
       account_id: "acc_123",
-      accounts: [
-        {
-          id: "acc_123",
-          mask: "1234",
-          verification_status: "pending_manual_verification",
-        },
-      ],
+      accounts: [{ id: "acc_123", mask: "1234" }],
     });
 
-    await vi.waitFor(() => {
-      expect(panel()?.dataset["mode"]).toBe("pending");
-    });
+    expect(panel()?.dataset["mode"]).toBe("linked");
     expect(errorText()).toBe("");
 
     ui.destroy();
