@@ -64,6 +64,10 @@ type OnboardingSession = { refresh: () => void };
 
 const sessions = new WeakMap<HTMLIFrameElement, OnboardingSession>();
 
+/**
+ * The form's address. Not part of the public API: an iframe built from it
+ * alone cannot work, because the form asks this module for its tokens.
+ */
 export function getOnboardingFormSrc(renderToken: string): string {
   const params = embedIframeSearchParams({ token: renderToken });
   return `${getEmbedOrigin(renderToken)}/iframe/onboarding?${params.toString()}`;
@@ -94,6 +98,8 @@ export function attachOnboardingUi({
   const current = { ...options };
   let applicationId = options.applicationId ?? null;
   let applicationSent = false;
+  let loaded = false;
+  let readyBeforeLoad = false;
   let creating: Promise<OnboardingCreateApplicationResult> | undefined;
 
   function post(message: Message): void {
@@ -153,8 +159,12 @@ export function attachOnboardingUi({
       creating ??= current.createApplication(application, organization);
       const result = await creating;
       if ("applicationId" in result && result.applicationId) {
-        applicationId = result.applicationId;
-        current.onApplicationCreated?.({ applicationId });
+        // Overlapping requests share one creation and each lands here; the
+        // platform hears about the application once.
+        if (!applicationId) {
+          applicationId = result.applicationId;
+          current.onApplicationCreated?.({ applicationId });
+        }
         post({ ...reply, applicationId });
       } else if ("errors" in result) {
         post({ ...reply, errors: result.errors });
@@ -225,6 +235,9 @@ export function attachOnboardingUi({
     const data = event.data;
     switch (data.type) {
       case "IFRAME_READY":
+        if (!loaded) {
+          readyBeforeLoad = true;
+        }
         if (!applicationSent) {
           sendApplication();
         }
@@ -264,8 +277,20 @@ export function attachOnboardingUi({
     }
   }
 
-  // A reloaded iframe forgets the application; send it on the next handshake.
+  /**
+   * A reloaded iframe forgets the application; send it on the next handshake.
+   *
+   * The form's script can announce itself before its own document's `load`
+   * event, and keeps announcing until it is acknowledged. That first `load`
+   * is not a reload: treating it as one would send the application a second
+   * time, and the form would read everything twice.
+   */
   function handleLoad(): void {
+    const firstLoad = !loaded;
+    loaded = true;
+    if (firstLoad && readyBeforeLoad) {
+      return;
+    }
     applicationSent = false;
   }
 
