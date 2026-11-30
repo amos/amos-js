@@ -123,7 +123,22 @@ describe("attachOnboardingUi", () => {
 
   test("sends the application again after the iframe reloads", () => {
     const form = mounted();
+    form.iframe.dispatchEvent(new Event("load"));
     form.fromIframe({ type: "IFRAME_READY" });
+    form.iframe.dispatchEvent(new Event("load"));
+    form.fromIframe({ type: "IFRAME_READY" });
+    expect(form.ofType("ONBOARDING_APPLICATION")).toHaveLength(2);
+  });
+
+  test("sends the application once when the form is ready before its load event", () => {
+    const form = mounted();
+    form.fromIframe({ type: "IFRAME_READY" });
+    form.iframe.dispatchEvent(new Event("load"));
+    // Still unacknowledged, the form announces itself again.
+    form.fromIframe({ type: "IFRAME_READY" });
+    expect(form.ofType("ONBOARDING_APPLICATION")).toHaveLength(1);
+
+    // A real reload after that is still noticed.
     form.iframe.dispatchEvent(new Event("load"));
     form.fromIframe({ type: "IFRAME_READY" });
     expect(form.ofType("ONBOARDING_APPLICATION")).toHaveLength(2);
@@ -246,6 +261,7 @@ describe("attachOnboardingUi", () => {
     expect(
       form.ofType("ONBOARDING_CREATED").map((reply) => reply.applicationId),
     ).toEqual(["lea_new", "lea_new"]);
+    expect(form.onApplicationCreated).toHaveBeenCalledTimes(1);
   });
 
   test("passes the API's field errors back to the form", async () => {

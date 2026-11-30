@@ -100,7 +100,7 @@ export {
   PAYMENT_IFRAME_SANDBOX,
   WALLET_IFRAME_SANDBOX,
 } from "./mount";
-export { getOnboardingFormSrc, refreshOnboarding } from "./onboarding";
+export { refreshOnboarding } from "./onboarding";
 export type {
   BillingAddressRequirement,
   CreditCardAdditionalFields,

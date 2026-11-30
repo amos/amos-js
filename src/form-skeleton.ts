@@ -442,7 +442,6 @@ function buildChildren(
     return [
       field("above", { label: "Legal name" }),
       field("above", { label: "Business type" }),
-      field("above", { label: "Employer Identification Number (EIN)" }),
     ];
   }
 
