@@ -162,6 +162,48 @@ export type ConfirmPaymentResult =
     };
 
 /**
+ * The bitcoin QR code expired before a payment arrived. Create a new
+ * payment intent and call `confirmBitcoinPayment` again.
+ */
+export const BITCOIN_CHECKOUT_EXPIRED_ERROR = "expired" as const;
+
+export type BitcoinCheckoutExpiredError = typeof BITCOIN_CHECKOUT_EXPIRED_ERROR;
+
+/**
+ * Outcome of `confirmBitcoinPayment`. Unlike a card confirm, this is
+ * reported when the payer has paid or the QR code has expired, which can
+ * be minutes after the call.
+ *
+ * `{ status: "failed", error: "timeout" }` means the iframe did not
+ * answer. That is uncertain, not a decline: the payer may still pay.
+ * A bare `{ status: "failed" }` means the checkout could not start.
+ *
+ * This is not settlement proof. Record the payment from the
+ * `payment_intent.succeeded` webhook or by retrieving the intent.
+ */
+export type ConfirmBitcoinPaymentResult =
+  | {
+      status: "succeeded";
+      paymentIntent: components["schemas"]["PaymentIntent"];
+    }
+  | ConfirmTimeoutResult
+  | {
+      status: "failed";
+      error: BitcoinCheckoutExpiredError;
+      paymentIntent?: components["schemas"]["PaymentIntent"];
+    }
+  | {
+      status: "failed";
+      paymentIntent?: components["schemas"]["PaymentIntent"];
+    };
+
+/** The bitcoin QR code is on screen and the iframe is waiting for payment. */
+export type BitcoinCheckoutStartedEvent = {
+  /** ISO 8601 time the QR code stops being payable. */
+  expiresAt: string;
+};
+
+/**
  * Outcome of `confirmSetup`. This is not settlement proof — verify
  * setup success on your backend via webhooks.
  *
@@ -190,7 +232,12 @@ export type ConfirmSetupResult =
 
 /** True when confirm settled as a timeout, not a processor decline. */
 export function isConfirmTimeout(
-  result: ConfirmPaymentResult | ConfirmSetupResult | null | undefined,
+  result:
+    | ConfirmPaymentResult
+    | ConfirmSetupResult
+    | ConfirmBitcoinPaymentResult
+    | null
+    | undefined,
 ): result is ConfirmTimeoutResult {
   return (
     result?.status === "failed" &&
@@ -1204,8 +1251,19 @@ export type Message = EmbedIframeName &
          * backend via webhooks (or by retrieving the intent).
          */
         type: "CONFIRMATION_RESULT";
-        result: ConfirmPaymentResult | ConfirmSetupResult;
+        result:
+          | ConfirmPaymentResult
+          | ConfirmSetupResult
+          | ConfirmBitcoinPaymentResult;
       }
+    | ({
+        /**
+         * Embed → parent: the bitcoin QR code is showing and the iframe is
+         * waiting for the payer. `CONFIRMATION_RESULT` follows when the
+         * payment arrives or the QR code expires.
+         */
+        type: "BITCOIN_CHECKOUT_STARTED";
+      } & BitcoinCheckoutStartedEvent)
     | {
         /** Embed → parent: appearance overrides were applied in the iframe. */
         type: "UPDATED_APPEARANCE";

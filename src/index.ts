@@ -11,6 +11,17 @@ export {
   getApplePayButtonSrc,
 } from "./apple-pay";
 export type {
+  BitcoinCheckoutController,
+  BitcoinCheckoutListenerOptions,
+} from "./bitcoin";
+export {
+  attachBitcoinCheckoutListeners,
+  BITCOIN_CHECKOUT_EXPIRY_GRACE_MS,
+  confirmBitcoinPayment,
+  getBitcoinCheckoutInitialHeight,
+  getBitcoinCheckoutSrc,
+} from "./bitcoin";
+export type {
   MountPlaidEmbeddedLinkInput,
   PaymentMethodFormSkeleton,
   PaymentMethodFormSkeletonKind,
@@ -81,6 +92,8 @@ export type {
   AmosApplePayButtonOptions,
   AmosBankAccountPaymentMethodFormMountController,
   AmosBankAccountPaymentMethodFormOptions,
+  AmosBitcoinCheckoutMountController,
+  AmosBitcoinCheckoutOptions,
   AmosCreditCardPaymentMethodFormOptions,
   AmosExternalBankAccountFormMountController,
   AmosExternalBankAccountFormOptions,
@@ -93,6 +106,7 @@ export type {
 export {
   mountAmosApplePayButton,
   mountAmosBankAccountPaymentMethodForm,
+  mountAmosBitcoinCheckout,
   mountAmosCreditCardPaymentMethodForm,
   mountAmosExternalBankAccountForm,
   mountAmosGooglePayButton,
@@ -136,7 +150,10 @@ export type {
   BankVerificationConfirmError,
   BankVerificationState,
   BankVerificationStatus,
+  BitcoinCheckoutExpiredError,
+  BitcoinCheckoutStartedEvent,
   CardBrand,
+  ConfirmBitcoinPaymentResult,
   ConfirmPaymentResult,
   ConfirmSetupResult,
   ConfirmTimeoutError,
@@ -178,6 +195,7 @@ export type {
 } from "./types";
 export {
   BANK_VERIFICATION_CONFIRM_ERRORS,
+  BITCOIN_CHECKOUT_EXPIRED_ERROR,
   CONFIRM_TIMEOUT_ERROR,
   CONFIRM_TIMEOUT_MS,
   createMessage,

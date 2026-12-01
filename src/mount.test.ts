@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
+  mountAmosBitcoinCheckout,
   mountAmosCreditCardPaymentMethodForm,
   mountAmosExternalBankAccountForm,
   mountAmosGooglePayButton,
@@ -204,6 +205,42 @@ describe("mountAmosExternalBankAccountForm", () => {
 
     controller.destroy();
     expect(host.childElementCount).toBe(0);
+  });
+});
+
+describe("mountAmosBitcoinCheckout", () => {
+  test("mounts the bitcoin iframe under a skeleton and reports the QR code showing", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const onCheckoutStarted = vi.fn();
+    const controller = mountAmosBitcoinCheckout(host, {
+      renderToken: RENDER_TOKEN,
+      onCheckoutStarted,
+    });
+
+    expect(new URL(controller.iframe.src).pathname).toBe("/iframe/bitcoin");
+    expect(controller.iframe.name).toBe("amos-bitcoin-checkout");
+    expect(controller.iframe.getAttribute("sandbox")).toBe(
+      PAYMENT_IFRAME_SANDBOX,
+    );
+    expect(host.querySelector(".amos-js-form-skeleton")).not.toBeNull();
+
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: {
+          type: "BITCOIN_CHECKOUT_STARTED",
+          expiresAt: "2026-12-01T12:10:00.000Z",
+        },
+        origin: new URL(controller.iframe.src).origin,
+        source: controller.iframe.contentWindow,
+      }),
+    );
+    expect(onCheckoutStarted).toHaveBeenCalledWith({
+      expiresAt: "2026-12-01T12:10:00.000Z",
+    });
+
+    controller.destroy();
+    expect(host.querySelector("iframe")).toBeNull();
   });
 });
 

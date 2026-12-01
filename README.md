@@ -16,7 +16,7 @@ npm install @amos.com/amos-js @amos.com/node
 
 - **Types** for the `postMessage` protocol used between your page and the Amos iframe (`Message`, `Appearance`, `OnboardingAppearance`, `ThemeVariable`, `ConfirmPaymentResult`, `ConfirmSetupResult`). OpenAPI schema types (for example `components["schemas"]["PaymentIntent"]`) come from `@amos.com/node`.
 - **Iframe-targeted helpers** to validate the form, confirm a payment intent, confirm a setup intent, update appearance, etc.
-- **Mount functions** (`mountAmosCreditCardPaymentMethodForm`, `mountAmosBankAccountPaymentMethodForm`, `mountAmosExternalBankAccountForm`, `mountAmosOnboarding`, `mountAmosGooglePayButton`, `mountAmosApplePayButton`) that create the iframe, wire up its message protocol, manage its height, and show a loading skeleton (field-shaped for card/bank forms, button-shaped for Google Pay / Apple Pay) with an opaque background over an opacity-1 iframe, until appearance acks or 1.5s after the postMessage handshake starts (`IFRAME_READY`). They return a small controller for updating options and tearing it down.
+- **Mount functions** (`mountAmosCreditCardPaymentMethodForm`, `mountAmosBankAccountPaymentMethodForm`, `mountAmosExternalBankAccountForm`, `mountAmosOnboarding`, `mountAmosBitcoinCheckout`, `mountAmosGooglePayButton`, `mountAmosApplePayButton`) that create the iframe, wire up its message protocol, manage its height, and show a loading skeleton (field-shaped for card/bank forms, button-shaped for Google Pay / Apple Pay) with an opaque background over an opacity-1 iframe, until appearance acks or 1.5s after the postMessage handshake starts (`IFRAME_READY`). They return a small controller for updating options and tearing it down.
 - **Lower-level building blocks** (`getCreditCardFormSrc`, `attachPaymentMethodFormListeners`, `attachGooglePayButtonListeners`, `attachApplePayButtonListeners`, ...) for integrators (such as `@amos.com/react-amos-js`) that want to render the iframe element themselves.
 
 > **Note:** A server-side SDK (for example `@amos.com/node`) must be used alongside `@amos.com/amos-js` for end-to-end payment processing. `@amos.com/amos-js` is the client-side half.
@@ -188,6 +188,43 @@ Do not call `validateForm` from the host in an express flow — create a payment
 `customerCreateAttributes` is `WalletCustomerCreateAttributes`, not `CreateCustomerInput`. Nested `billingAddress` / `shippingAddress` use Amos billing field names (`address_line1`, `state`, `postal_code`). `phone` and `shippingAddress` are omitted unless you opted in.
 
 On Safari, Apple Pay uses the native payment sheet. On other browsers, Apple's QR handoff opens in a popup (`pay.apple.com`); while that popup is open, the SDK shows a waiting overlay with **Cancel payment**. After the buyer authorizes, Cancel is removed and the overlay shows **Completing your payment…** until `onConfirm` settles.
+
+### Bitcoin
+
+Bitcoin is paid from the payer's own wallet, so the result arrives minutes after the confirm, not inside it.
+
+1. Mount the checkout with `mountAmosBitcoinCheckout`. It shows a short notice.
+2. When the payer submits your form, create a USD payment intent on your server and pass the embed token to `confirmBitcoinPayment({ iframe, token })` straight away. The token lasts 10 seconds.
+3. The iframe shows a QR code and `onCheckoutStarted({ expiresAt })` is called. Show a waiting state on your page.
+4. The Promise resolves `{ status: "succeeded", paymentIntent }` when the payment arrives, or `{ status: "failed", error: "expired" }` when the QR code expires unpaid. After an expiry, create a new payment intent and call `confirmBitcoinPayment` again.
+
+```ts
+import {
+  confirmBitcoinPayment,
+  isConfirmTimeout,
+  mountAmosBitcoinCheckout,
+} from "@amos.com/amos-js";
+
+const bitcoin = mountAmosBitcoinCheckout("#bitcoin", {
+  renderToken,
+  onCheckoutStarted: () => showWaitingForPayment(),
+});
+
+async function payWithBitcoin() {
+  const { token } = await createPaymentIntentOnYourServer();
+  const result = await confirmBitcoinPayment({ iframe: bitcoin.iframe, token });
+
+  if (result.status === "succeeded") {
+    showThankYou();
+  } else if (isConfirmTimeout(result)) {
+    // Uncertain: the payer may still pay. Check the intent on your server.
+  } else if ("error" in result && result.error === "expired") {
+    // Offer to try again with a new payment intent.
+  }
+}
+```
+
+A payer can still pay after your page stopped waiting, for example after they closed the tab. Record the payment on your server from the `payment_intent.succeeded` webhook or by retrieving the intent. Bitcoin payments are USD only, one-time only, and the payment method cannot be saved or used for a setup intent.
 
 ## Understanding the flow for creating and confirming setup intents
 
@@ -544,6 +581,37 @@ form.refresh();
 ### `refreshOnboarding({ iframe })`
 
 Reads the application behind `mountAmosOnboarding` again, like `controller.refresh()`.
+
+### `mountAmosBitcoinCheckout(container, options)`
+
+Mount the bitcoin checkout into a container element. It uses the same loading skeleton and reveal as the card form. The iframe shows a short notice until `confirmBitcoinPayment` is called, then a QR code, and grows to fit it.
+
+**Required `options`:**
+
+- `renderToken` (`string`) — its allowed payment methods must include bitcoin.
+
+**Optional `options`:** `appearance`, `onHeightChange`, `onAppearanceReady`, `onIframeReady`, plus:
+
+- `onCheckoutStarted` (`({ expiresAt }) => void`) — the QR code is on screen and the iframe is waiting for the payer. `expiresAt` is the ISO 8601 time the QR code stops being payable.
+
+**Returns** `AmosBitcoinCheckoutMountController`:
+
+- `iframe`, `update(patch)`, `destroy()`. Pass `iframe` to `confirmBitcoinPayment`.
+
+### `confirmBitcoinPayment({ iframe, token })`
+
+Forward an embed JWT to the bitcoin iframe and wait for the payer. Resolves `ConfirmBitcoinPaymentResult`:
+
+- `{ status: "succeeded", paymentIntent }` — the payment arrived.
+- `{ status: "failed", error: "expired" }` — the QR code expired unpaid.
+- `{ status: "failed" }` — the checkout could not start.
+- `{ status: "failed", error: "timeout" }` — the iframe did not answer: no QR code within 15 seconds, or no result by 15 seconds (`BITCOIN_CHECKOUT_EXPIRY_GRACE_MS`) after the expiry. Uncertain, not a decline; `isConfirmTimeout(result)` detects it.
+
+Unlike `confirmPayment`, the Promise stays pending while the payer scans and pays, which can take minutes.
+
+### `attachBitcoinCheckoutListeners(iframe, options)` / `getBitcoinCheckoutSrc(renderToken)` / `getBitcoinCheckoutInitialHeight()`
+
+Building blocks for rendering the bitcoin iframe element yourself. They take the same options as `mountAmosBitcoinCheckout` without `renderToken`.
 
 ### `mountAmosGooglePayButton(container, options)`
 

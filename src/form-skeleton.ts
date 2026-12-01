@@ -398,7 +398,8 @@ export type PaymentMethodFormSkeletonKind =
   | "card"
   | "bank"
   | "external_bank"
-  | "onboarding";
+  | "onboarding"
+  | "bitcoin";
 
 export type PaymentMethodFormSkeletonOptions = {
   kind: PaymentMethodFormSkeletonKind;
@@ -443,6 +444,11 @@ function buildChildren(
       field("above", { label: "Legal name" }),
       field("above", { label: "Business type" }),
     ];
+  }
+
+  if (options.kind === "bitcoin") {
+    // The checkout is a short notice until the QR code is requested.
+    return [field("above", { label: "Bitcoin" })];
   }
 
   if (options.kind === "external_bank") {

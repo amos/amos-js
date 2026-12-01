@@ -6,6 +6,12 @@ import {
   getApplePayButtonSrc,
 } from "./apple-pay";
 import {
+  type BitcoinCheckoutListenerOptions,
+  getBitcoinCheckoutInitialHeight,
+  getBitcoinCheckoutSrc,
+  listenForBitcoinCheckoutStarted,
+} from "./bitcoin";
+import {
   attachExternalBankAccountUi,
   type ExternalBankAccountUiOptions,
   getExternalBankAccountFormSrc,
@@ -997,6 +1003,83 @@ export function mountAmosOnboarding(
     },
     destroy() {
       ui.destroy();
+      iframeMount.destroy();
+    },
+  };
+}
+
+/**
+ * Options accepted by {@link mountAmosBitcoinCheckout}.
+ */
+export type AmosBitcoinCheckoutOptions = BitcoinCheckoutListenerOptions & {
+  /**
+   * The Amos render token. Its allowed payment methods must include
+   * bitcoin.
+   *
+   * It is safe to pass this to the client. Create this on
+   * https://dashboard.amos.com.
+   */
+  renderToken: string;
+};
+
+/**
+ * Controller returned by {@link mountAmosBitcoinCheckout}.
+ */
+export type AmosBitcoinCheckoutMountController = {
+  /**
+   * The underlying `<iframe>` element. Pass this as the `iframe`
+   * argument to {@link confirmBitcoinPayment}.
+   */
+  iframe: HTMLIFrameElement;
+  /** Change options. `{ appearance }` is pushed to the iframe. */
+  update: (patch: Partial<BitcoinCheckoutListenerOptions>) => void;
+  /** Remove the iframe and its loading skeleton. */
+  destroy: () => void;
+};
+
+/**
+ * Mount the bitcoin checkout into a container element.
+ *
+ * The iframe shows a short notice until you call
+ * {@link confirmBitcoinPayment} with `controller.iframe`. It then shows
+ * a QR code the payer scans with a bitcoin wallet, and grows to fit it.
+ * The same loading skeleton and reveal as the card form apply.
+ */
+export function mountAmosBitcoinCheckout(
+  container: Container,
+  options: AmosBitcoinCheckoutOptions,
+): AmosBitcoinCheckoutMountController {
+  const host = resolveContainer(container);
+  const { renderToken, onCheckoutStarted: _started, ...formOptions } = options;
+  let current: BitcoinCheckoutListenerOptions = options;
+
+  const iframe = createIframe({
+    src: getBitcoinCheckoutSrc(renderToken),
+    title: "Secure bitcoin checkout powered by Amos",
+    name: "amos-bitcoin-checkout",
+    height: getBitcoinCheckoutInitialHeight(),
+    sandbox: PAYMENT_IFRAME_SANDBOX,
+  });
+
+  const iframeMount = mountPaymentMethodFormWithSkeleton({
+    host,
+    iframe,
+    listenerOptions: formOptions,
+    skeletonOptions: { kind: "bitcoin", appearance: options.appearance },
+  });
+  const stopListening = listenForBitcoinCheckoutStarted(
+    iframe,
+    () => current.onCheckoutStarted,
+  );
+
+  return {
+    iframe,
+    update(patch) {
+      current = { ...current, ...patch };
+      iframeMount.update(patch);
+    },
+    destroy() {
+      stopListening();
       iframeMount.destroy();
     },
   };
