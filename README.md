@@ -189,6 +189,43 @@ Do not call `validateForm` from the host in an express flow — create a payment
 
 On Safari, Apple Pay uses the native payment sheet. On other browsers, Apple's QR handoff opens in a popup (`pay.apple.com`); while that popup is open, the SDK shows a waiting overlay with **Cancel payment**. After the buyer authorizes, Cancel is removed and the overlay shows **Completing your payment…** until `onConfirm` settles.
 
+#### Saving a wallet card without charging it
+
+To save the payer's Apple Pay or Google Pay card for later (a subscription, a pledge, a card on file) pass `setup` and `onSetup` in place of `amount` and `onConfirm`. The sheet shows no final amount, and nothing is charged.
+
+```ts
+mountAmosGooglePayButton("#google-pay", {
+  renderToken,
+  merchantName: "Acme",
+  setup: true,
+  onSetup: async ({ customerCreateAttributes, confirmSetup }) => {
+    // Create a setup intent on your server (POST /setup_intents).
+    const { token } = await createSetupIntent({ customerCreateAttributes });
+    return confirmSetup(token);
+  },
+});
+
+mountAmosApplePayButton("#apple-pay", {
+  renderToken,
+  merchantName: "Acme",
+  setup: {
+    paymentDescription: "Monthly gift to Acme",
+    managementURL: "https://acme.example/account/payment-methods",
+  },
+  onSetup: async ({ customerCreateAttributes, confirmSetup }) => {
+    const { token } = await createSetupIntent({ customerCreateAttributes });
+    return confirmSetup(token);
+  },
+});
+```
+
+A button either charges or saves: pass `amount` and `onConfirm`, or `setup` and `onSetup`, not both. A card authorized in a setup sheet can't be confirmed against a payment intent, and the reverse.
+
+A payment sheet returns a card that is good for one charge, so a setup sheet asks the wallet for one you can charge again. That changes what the payer is offered:
+
+- **Google Pay** only offers cards saved to the payer's Google Account. A card that exists only on the payer's device is not offered.
+- **Apple Pay** asks for a merchant token with a recurring payment request, which Apple requires you to describe. `paymentDescription` is shown in the sheet. `managementURL` must be an `https` page on your site where the payer can update or remove the saved payment method; Apple links to it from the payer's Wallet. The button stays disabled until both are valid, and it does not appear on devices older than iOS 16 or macOS 13.
+
 ### Bitcoin
 
 Bitcoin is paid from the payer's own wallet, so the result arrives minutes after the confirm, not inside it.
@@ -234,7 +271,7 @@ Setup intents are used to save payment methods for future use (e.g. recurring pa
 - On the client, `await confirmSetup({ iframe, token })` instead of `confirmPayment({ iframe, token })`. `confirmSetup` reads `setup_intent_id` from the JWT; it does not need `account_id`.
 - Both resolve with a status and the matching intent object when the confirm API returned a body (`ConfirmPaymentResult` / `ConfirmSetupResult`).
 
-The same `mountAmosCreditCardPaymentMethodForm` / `mountAmosBankAccountPaymentMethodForm` controllers support both payment intents and setup intents — they are differentiated by which confirmation function you call. For bank setup, pass `intent: "setup"` so Plaid is always shown (unless the render token disables verification).
+The same `mountAmosCreditCardPaymentMethodForm` / `mountAmosBankAccountPaymentMethodForm` controllers support both payment intents and setup intents — they are differentiated by which confirmation function you call. The Google Pay and Apple Pay buttons are different: a wallet has to be asked up front for a card that can be saved, so you mount the button with `setup` and `onSetup` (see "Saving a wallet card without charging it"). For bank setup, pass `intent: "setup"` so Plaid is always shown (unless the render token disables verification).
 
 ## Understanding PCI DSS compliance requirements
 
@@ -620,8 +657,11 @@ Mount the secure Google Pay button (express checkout) into a container element. 
 **Required `options`:**
 
 - `renderToken` (`string`)
-- `amount` (`string`) — major-currency decimal string shown in the wallet sheet (e.g. `"50.00"` for $50.00). The iframe converts this to cents in `paymentIntentCreateAttributes.amount`.
 - `merchantName` (`string`)
+- Either `amount` and `onConfirm` to charge now, or `setup` and `onSetup` to save the card without charging it.
+- `amount` (`string`) — major-currency decimal string shown in the wallet sheet (e.g. `"50.00"` for $50.00). The iframe converts this to cents in `paymentIntentCreateAttributes.amount`.
+- `setup` (`true`) — save the card instead of charging it. The sheet shows no final amount and only offers cards saved to the payer's Google Account.
+- `onSetup` (`({ customerCreateAttributes, confirmSetup }) => Promise<ConfirmSetupResult>`) — called when the payer authorizes a setup sheet. Create a setup intent on your server, then `return confirmSetup(token)`.
 - `onConfirm` (`({ paymentIntentCreateAttributes, customerCreateAttributes, confirmPayment }) => Promise<ConfirmPaymentResult>`) — called when the buyer authorizes in the wallet sheet. Create a payment intent on your server, then `return confirmPayment(token)`. `customerCreateAttributes` is `WalletCustomerCreateAttributes`, not `CreateCustomerInput` — map it on your server. Nested `billingAddress` / `shippingAddress` use Amos billing field names (`address_line1`, `state`, `postal_code`). `phone` and `shippingAddress` are omitted unless you passed `phoneRequired` / `shippingAddressRequired`.
 
 **Optional `options`:** `onHeightChange`, `onAppearanceReady`, plus:
@@ -652,7 +692,7 @@ The wallet iframe is flush with its mount container (zero margin) and uses an ex
 
 ### `mountAmosApplePayButton(container, options)`
 
-Mount the secure Apple Pay button (express checkout). Same required options and return shape as `mountAmosGooglePayButton`. A button-shaped skeleton with an opaque background is shown immediately. The iframe stays at opacity 1 with an explicit pixel width and height, and is `inert`, until appearance is applied, or for 1.5s after the postMessage handshake starts (`IFRAME_READY`) if appearance never acks.
+Mount the secure Apple Pay button (express checkout). Same required options and return shape as `mountAmosGooglePayButton`, except that `setup` is `ApplePaySetupOptions` (`{ paymentDescription: string; managementURL: string }`, both required by Apple) instead of `true`. A button-shaped skeleton with an opaque background is shown immediately. The iframe stays at opacity 1 with an explicit pixel width and height, and is `inert`, until appearance is applied, or for 1.5s after the postMessage handshake starts (`IFRAME_READY`) if appearance never acks.
 
 **Optional options:**
 
@@ -733,7 +773,7 @@ Fills omitted Inter `fonts` / `--font-family` (or a system stack when `fonts` is
 
 - **`iframe` argument**: every messaging helper (`validateForm`, `confirmPayment`, `confirmSetup`, `resetForm`, `focusField`, `updateDefaultValues`) accepts the `iframe` element directly. With the mount helpers, use `controller.iframe`.
 - **`confirmPayment` / `confirmSetup` are not settlement proof**: `{ status: "succeeded" }` means authorization succeeded (capture may still finish asynchronously). Verify payment or setup success on your backend via webhooks. Recoverable field errors stay in the iframe; a processor decline still resolves `{ status: "failed" }`. Declined confirms include the intent so you can read `state` without a follow-up GET. If the iframe never answers, the Promise resolves `{ status: "failed", error: "timeout" }` after 15 seconds (`CONFIRM_TIMEOUT_MS`, `isConfirmTimeout`) — that is uncertain, not a decline; do not retry as a new payment.
-- **Same components for payment vs setup intents**: `mountAmosCreditCardPaymentMethodForm` and `mountAmosBankAccountPaymentMethodForm` support both payment intents and setup intents. The flow differs only by which server call you make and which confirmation function you use (`confirmPayment` vs `confirmSetup`).
+- **Same components for payment vs setup intents**: `mountAmosCreditCardPaymentMethodForm` and `mountAmosBankAccountPaymentMethodForm` support both payment intents and setup intents. The flow differs only by which server call you make and which confirmation function you use (`confirmPayment` vs `confirmSetup`). Wallet buttons choose at mount: `amount` + `onConfirm`, or `setup` + `onSetup`.
 - **Amount format**: for `mountAmosGooglePayButton` and `mountAmosApplePayButton`, `amount` is a major-currency decimal string (e.g. `"50.00"` for $50.00). For `components["schemas"]["CreatePaymentIntentInput"]` on the server (card/bank create, and the object the wallet iframe sends to `onConfirm`), `amount` is a number in cents (e.g. `5000`).
 - **Embed host / CSP**: `getEmbedOrigin` loads iframes from `https://js.amos.com` (production) and `https://js-sandbox.amos.com` (sandbox). Parent pages that pin CSP must allow `frame-src https://js.amos.com https://js-sandbox.amos.com` (and `Permissions-Policy payment=` for those origins) **before** upgrading this package. Older SDK versions still load `embed.amos.com` / `embed-sandbox.amos.com`.
 - **Iframe handshake**: iframe URLs include canonical search params so the embed does not 307. When the host page URL contains `amosDebug=1`, that flag is copied onto the iframe URL. If the document loads but never posts `IFRAME_READY`, the SDK rewrites `src` once with `amosReload`. Appearance is applied after handshake. The iframe stays at opacity 1 under an opaque skeleton, with an explicit pixel width and height, until `UPDATED_APPEARANCE`, or for 1.5s after the postMessage handshake starts (`IFRAME_READY`) if appearance never acks. Embed messages match on origin plus `iframeName` when `contentWindow` identity changes.

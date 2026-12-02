@@ -8,6 +8,7 @@ import type { GooglePayButtonElementProps } from "./types";
 import {
   attachWalletButtonListeners,
   type WalletButtonListenerOptions,
+  type WalletButtonUpdate,
 } from "./wallet-button";
 
 /**
@@ -32,9 +33,16 @@ export function getGooglePayButtonInitialHeight(): string {
  * Omitted fields keep Amos paint defaults (`buttonType: "plain"`,
  * `buttonSizeMode: "fill"`). Compact: `buttonSizeMode: "static"` and
  * `style.width`.
+ *
+ * Pass `amount` and `onConfirm` to charge now. To save the card instead,
+ * pass `setup: true` and `onSetup`. A setup sheet only offers cards saved
+ * to the payer's Google Account, because a card that exists only on a
+ * device can't be charged again later.
  */
-export type GooglePayButtonListenerOptions =
-  WalletButtonListenerOptions<GooglePayButtonElementProps>;
+export type GooglePayButtonListenerOptions = WalletButtonListenerOptions<
+  GooglePayButtonElementProps,
+  true
+>;
 
 /**
  * Controller returned by {@link attachGooglePayButtonListeners} and
@@ -48,7 +56,9 @@ export type GooglePayButtonController = {
    * `phoneRequired`, or `shippingAddressRequired` to restyle the Google
    * Pay button or change sheet contact fields.
    */
-  update: (patch: Partial<GooglePayButtonListenerOptions>) => void;
+  update: (
+    patch: WalletButtonUpdate<GooglePayButtonElementProps, true>,
+  ) => void;
   /**
    * Detach the iframe message listener.
    */
@@ -68,13 +78,20 @@ export function attachGooglePayButtonListeners(
   options: GooglePayButtonListenerOptions,
 ): GooglePayButtonController {
   return attachWalletButtonListeners(iframe, options, {
-    sendButton: ({ height, props, phoneRequired, shippingAddressRequired }) => {
+    sendButton: ({
+      height,
+      props,
+      phoneRequired,
+      shippingAddressRequired,
+      setup,
+    }) => {
       updateGooglePayButton({
         iframe,
         height,
         props: props ?? {},
         phoneRequired,
         shippingAddressRequired,
+        setup,
       });
     },
   });

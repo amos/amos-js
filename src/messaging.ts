@@ -6,6 +6,7 @@ import { randomRequestId } from "./random-id";
 import {
   type Appearance,
   type ApplePayButtonElementProps,
+  type ApplePaySetupOptions,
   type BankVerificationConfirmError,
   CONFIRM_TIMEOUT_MS,
   type ConfirmPaymentResult,
@@ -177,12 +178,15 @@ export function updateApplePayButton({
   height,
   phoneRequired,
   shippingAddressRequired,
+  setup,
 }: {
   iframe: Iframe;
   props: ApplePayButtonElementProps;
   height?: string;
   phoneRequired?: boolean;
   shippingAddressRequired?: boolean;
+  /** Save the card instead of charging it. */
+  setup?: ApplePaySetupOptions;
 }): void {
   post(iframe, {
     type: "UPDATE_APPLE_PAY_BUTTON",
@@ -190,6 +194,7 @@ export function updateApplePayButton({
     props,
     phoneRequired,
     shippingAddressRequired,
+    ...(setup ? { setup } : {}),
   });
 }
 
@@ -203,12 +208,15 @@ export function updateGooglePayButton({
   height,
   phoneRequired,
   shippingAddressRequired,
+  setup,
 }: {
   iframe: Iframe;
   props: GooglePayButtonElementProps;
   height?: string;
   phoneRequired?: boolean;
   shippingAddressRequired?: boolean;
+  /** Save the card instead of charging it. */
+  setup?: boolean;
 }): void {
   post(iframe, {
     type: "UPDATE_GOOGLE_PAY_BUTTON",
@@ -216,6 +224,7 @@ export function updateGooglePayButton({
     props,
     phoneRequired,
     shippingAddressRequired,
+    ...(setup ? { setup } : {}),
   });
 }
 

@@ -49,8 +49,14 @@ import {
 } from "./payment-method-form";
 import { attachPlaidBankUi } from "./plaid-bank-ui";
 import type {
+  ApplePayButtonElementProps,
+  ApplePaySetupOptions,
+  GooglePayButtonElementProps,
+} from "./types";
+import type {
   WalletButtonController,
   WalletButtonListenerOptions,
+  WalletButtonUpdate,
 } from "./wallet-button";
 
 type Container = HTMLElement | string;
@@ -439,6 +445,7 @@ type WalletSkeletonButtonProps = {
 
 function mountWalletButtonWithSkeleton<
   TButtonProps extends WalletSkeletonButtonProps,
+  TSetup,
 >({
   host,
   iframe,
@@ -448,13 +455,15 @@ function mountWalletButtonWithSkeleton<
 }: {
   host: HTMLElement;
   iframe: HTMLIFrameElement;
-  listenerOptions: WalletButtonListenerOptions<TButtonProps>;
+  listenerOptions: WalletButtonListenerOptions<TButtonProps, TSetup>;
   iframeStyle?: Partial<CSSStyleDeclaration>;
   attachListeners: (
     iframe: HTMLIFrameElement,
-    options: WalletButtonListenerOptions<TButtonProps>,
-  ) => WalletButtonController<TButtonProps>;
-}): WalletButtonController<TButtonProps> & { iframe: HTMLIFrameElement } {
+    options: WalletButtonListenerOptions<TButtonProps, TSetup>,
+  ) => WalletButtonController<TButtonProps, TSetup>;
+}): WalletButtonController<TButtonProps, TSetup> & {
+  iframe: HTMLIFrameElement;
+} {
   const initialHeight = listenerOptions.height ?? "48px";
   let skeletonOptions: WalletButtonSkeletonOptions = {
     height: initialHeight,
@@ -485,7 +494,8 @@ function mountWalletButtonWithSkeleton<
   let revealed = false;
   let appearanceReady = false;
   let fallbackRevealTimer: ReturnType<typeof setTimeout> | undefined;
-  let currentOptions = listenerOptions;
+  let currentOptions: WalletButtonUpdate<TButtonProps, TSetup> =
+    listenerOptions;
 
   function reveal(): void {
     if (revealed) {
@@ -1147,7 +1157,7 @@ export function mountAmosGooglePayButton(
   });
   Object.assign(iframe.style, iframeStyle);
 
-  return mountWalletButtonWithSkeleton({
+  return mountWalletButtonWithSkeleton<GooglePayButtonElementProps, true>({
     host,
     iframe,
     listenerOptions,
@@ -1218,7 +1228,10 @@ export function mountAmosApplePayButton(
   });
   Object.assign(iframe.style, iframeStyle);
 
-  return mountWalletButtonWithSkeleton({
+  return mountWalletButtonWithSkeleton<
+    ApplePayButtonElementProps,
+    ApplePaySetupOptions
+  >({
     host,
     iframe,
     listenerOptions,
