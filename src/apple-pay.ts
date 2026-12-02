@@ -6,10 +6,11 @@ import {
 import { embedIframeSearchParams } from "./embed-src";
 import { getEmbedOrigin } from "./jwt";
 import { post, updateApplePayButton } from "./messaging";
-import type { ApplePayButtonElementProps } from "./types";
+import type { ApplePayButtonElementProps, ApplePaySetupOptions } from "./types";
 import {
   attachWalletButtonListeners,
   type WalletButtonListenerOptions,
+  type WalletButtonUpdate,
 } from "./wallet-button";
 
 /**
@@ -32,9 +33,18 @@ export function getApplePayButtonInitialHeight(): string {
  *
  * `buttonProps` are native `<apple-pay-button>` attributes and inner style.
  * Omitted fields keep Apple's defaults (`black` / `plain` / `en-US`).
+ *
+ * Pass `amount` and `onConfirm` to charge now. To save the card instead,
+ * pass `setup` ({@link ApplePaySetupOptions}: the description and
+ * management URL Apple requires) and `onSetup`. A setup sheet asks Apple
+ * for a merchant token, which can be charged again; it needs Apple Pay JS
+ * version 14 (iOS 16, macOS 13), and the button does not appear on older
+ * devices.
  */
-export type ApplePayButtonListenerOptions =
-  WalletButtonListenerOptions<ApplePayButtonElementProps>;
+export type ApplePayButtonListenerOptions = WalletButtonListenerOptions<
+  ApplePayButtonElementProps,
+  ApplePaySetupOptions
+>;
 
 /**
  * Controller returned by {@link attachApplePayButtonListeners} and
@@ -48,7 +58,9 @@ export type ApplePayButtonController = {
    * `phoneRequired`, or `shippingAddressRequired` to restyle the Apple
    * Pay button or change sheet contact fields.
    */
-  update: (patch: Partial<ApplePayButtonListenerOptions>) => void;
+  update: (
+    patch: WalletButtonUpdate<ApplePayButtonElementProps, ApplePaySetupOptions>,
+  ) => void;
   /**
    * Detach the iframe message listener.
    */
@@ -68,21 +80,28 @@ export type ApplePayButtonController = {
  * Apple Pay Code is open in a separate window, this host paints a
  * waiting overlay. Cancel (via {@link Message} `APPLE_PAY_CANCEL`) is
  * available until the buyer authorizes; after `CREATE_PAYMENT_INTENT`
- * the overlay switches to a completing state with no Cancel, then hides
- * when `onConfirm` settles.
+ * or `CREATE_SETUP_INTENT` the overlay switches to a completing state
+ * with no Cancel, then hides when `onConfirm` or `onSetup` settles.
  */
 export function attachApplePayButtonListeners(
   iframe: HTMLIFrameElement,
   options: ApplePayButtonListenerOptions,
 ): ApplePayButtonController {
   return attachWalletButtonListeners(iframe, options, {
-    sendButton: ({ height, props, phoneRequired, shippingAddressRequired }) => {
+    sendButton: ({
+      height,
+      props,
+      phoneRequired,
+      shippingAddressRequired,
+      setup,
+    }) => {
       updateApplePayButton({
         iframe,
         height,
         props: props ?? {},
         phoneRequired,
         shippingAddressRequired,
+        setup,
       });
     },
     onMessage: (message) => {

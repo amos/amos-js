@@ -147,6 +147,7 @@ export type {
   AppearanceRuleProperty,
   AppearanceRuleSelector,
   ApplePayButtonElementProps,
+  ApplePaySetupOptions,
   BankVerificationConfirmError,
   BankVerificationState,
   BankVerificationStatus,

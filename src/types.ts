@@ -262,8 +262,9 @@ export type WalletPostalAddress = Pick<
 >;
 
 /**
- * Customer snapshot posted on wallet `CREATE_PAYMENT_INTENT` and passed
- * to Apple Pay / Google Pay `onConfirm`. Name, email, and billing
+ * Customer snapshot posted on wallet `CREATE_PAYMENT_INTENT` /
+ * `CREATE_SETUP_INTENT` and passed to Apple Pay / Google Pay `onConfirm` /
+ * `onSetup`. Name, email, and billing
  * address are always requested; `phone` and `shippingAddress` are only
  * present when the host opted in (`phoneRequired` /
  * `shippingAddressRequired`).
@@ -278,6 +279,20 @@ export type WalletCustomerCreateAttributes = {
   phone?: string;
   billingAddress?: WalletPostalAddress;
   shippingAddress?: WalletPostalAddress;
+};
+
+/**
+ * What Apple requires to save a card through Apple Pay instead of charging
+ * it. Pass as `setup` to the Apple Pay button.
+ */
+export type ApplePaySetupOptions = {
+  /** What the payer is agreeing to, shown in the Apple Pay sheet. */
+  paymentDescription: string;
+  /**
+   * An `https` page on your site where the payer can update or remove the
+   * saved payment method. Apple links to it from the payer's Wallet.
+   */
+  managementURL: string;
 };
 
 /**
@@ -1183,6 +1198,11 @@ export type Message = EmbedIframeName &
         props: ApplePayButtonElementProps;
         phoneRequired?: boolean;
         shippingAddressRequired?: boolean;
+        /**
+         * Save the card instead of charging it. Omit for a payment sheet.
+         * An embed that predates wallet setup ignores this.
+         */
+        setup?: ApplePaySetupOptions;
       }
     | {
         /** Parent → embed: Google Pay button visuals and contact flags. */
@@ -1191,6 +1211,11 @@ export type Message = EmbedIframeName &
         props: GooglePayButtonElementProps;
         phoneRequired?: boolean;
         shippingAddressRequired?: boolean;
+        /**
+         * Save the card instead of charging it. Omit for a payment sheet.
+         * An embed that predates wallet setup ignores this.
+         */
+        setup?: boolean;
       }
     | {
         /**
@@ -1205,6 +1230,15 @@ export type Message = EmbedIframeName &
         /** Embed → parent: express checkout requests a payment intent from the host. */
         type: "CREATE_PAYMENT_INTENT";
         paymentIntentCreateAttributes: components["schemas"]["CreatePaymentIntentInput"];
+        customerCreateAttributes: WalletCustomerCreateAttributes;
+      }
+    | {
+        /**
+         * Embed → parent: the payer authorized a wallet sheet that saves
+         * the card (`setup` on the button), and the host should create a
+         * setup intent. Answer with `CONFIRM_SETUP_INTENT`.
+         */
+        type: "CREATE_SETUP_INTENT";
         customerCreateAttributes: WalletCustomerCreateAttributes;
       }
     | ({
