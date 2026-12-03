@@ -52,6 +52,7 @@ import type {
   ApplePayButtonElementProps,
   ApplePaySetupOptions,
   GooglePayButtonElementProps,
+  GooglePaySetupOptions,
 } from "./types";
 import type {
   WalletButtonController,
@@ -1157,7 +1158,10 @@ export function mountAmosGooglePayButton(
   });
   Object.assign(iframe.style, iframeStyle);
 
-  return mountWalletButtonWithSkeleton<GooglePayButtonElementProps, true>({
+  return mountWalletButtonWithSkeleton<
+    GooglePayButtonElementProps,
+    true | GooglePaySetupOptions
+  >({
     host,
     iframe,
     listenerOptions,

@@ -225,4 +225,106 @@ describe("a wallet button that saves the card", () => {
     });
     controller.destroy();
   });
+
+  test("sends the recurring charge so the sheet can show it", () => {
+    const google = mountAmosGooglePayButton(host(), {
+      renderToken: RENDER_TOKEN,
+      merchantName: "Acme",
+      setup: { recurring: { amount: "25.00" } },
+      onSetup: async () => ({ status: "failed" as const }),
+    });
+    const sentGoogle = spyOnPosts(google.iframe);
+    postFromIframe(google.iframe, { type: "IFRAME_READY" });
+    expect(sentGoogle("UPDATE_GOOGLE_PAY_BUTTON")).toMatchObject([
+      { setup: { recurring: { amount: "25.00" } } },
+    ]);
+
+    // A new amount is sent to the mounted button; nothing remounts.
+    google.update({ setup: { recurring: { amount: "50.00" } } });
+    expect(sentGoogle("UPDATE_GOOGLE_PAY_BUTTON")[1]).toMatchObject({
+      setup: { recurring: { amount: "50.00" } },
+    });
+
+    const recurring = {
+      amount: "25.00",
+      intervalUnit: "month",
+      intervalCount: 1,
+    } as const;
+    const apple = mountAmosApplePayButton(host(), {
+      renderToken: RENDER_TOKEN,
+      merchantName: "Acme",
+      setup: { ...applePaySetup, recurring },
+      onSetup: async () => ({ status: "failed" as const }),
+    });
+    const sentApple = spyOnPosts(apple.iframe);
+    postFromIframe(apple.iframe, { type: "IFRAME_READY" });
+    expect(sentApple("UPDATE_APPLE_PAY_BUTTON")).toMatchObject([
+      { setup: { ...applePaySetup, recurring } },
+    ]);
+
+    google.destroy();
+    apple.destroy();
+  });
+});
+
+describe("Apple Pay waiting overlay", () => {
+  function overlayText(): string | undefined {
+    return document
+      .querySelector("[data-amos-apple-pay-waiting]")
+      ?.textContent?.replace(/\s+/g, " ");
+  }
+
+  test("talks about a payment when the button charges", async () => {
+    let finish: (value: { status: "failed" }) => void = () => {};
+    const controller = mountAmosApplePayButton(host(), {
+      renderToken: RENDER_TOKEN,
+      merchantName: "Acme",
+      amount: "25.00",
+      onConfirm: () => new Promise((resolve) => (finish = resolve)),
+    });
+    spyOnPosts(controller.iframe);
+    postFromIframe(controller.iframe, { type: "IFRAME_READY" });
+
+    postFromIframe(controller.iframe, { type: "APPLE_PAY_WINDOW_OPEN" });
+    expect(overlayText()).toContain("Complete your payment");
+    expect(overlayText()).toContain("Cancel payment");
+
+    postFromIframe(controller.iframe, {
+      type: "CREATE_PAYMENT_INTENT",
+      paymentIntentCreateAttributes: { amount: 2500 },
+      customerCreateAttributes,
+    });
+    expect(overlayText()).toContain("Completing your payment…");
+
+    finish({ status: "failed" });
+    await vi.waitFor(() => expect(overlayText()).toBeUndefined());
+    controller.destroy();
+  });
+
+  test("never says payment when the button saves the card", async () => {
+    let finish: (value: { status: "failed" }) => void = () => {};
+    const controller = mountAmosApplePayButton(host(), {
+      renderToken: RENDER_TOKEN,
+      merchantName: "Acme",
+      setup: applePaySetup,
+      onSetup: () => new Promise((resolve) => (finish = resolve)),
+    });
+    spyOnPosts(controller.iframe);
+    postFromIframe(controller.iframe, { type: "IFRAME_READY" });
+
+    postFromIframe(controller.iframe, { type: "APPLE_PAY_WINDOW_OPEN" });
+    expect(overlayText()).toContain("Finish saving your card");
+    expect(overlayText()).not.toMatch(/payment/i);
+
+    postFromIframe(controller.iframe, {
+      type: "CREATE_SETUP_INTENT",
+      customerCreateAttributes,
+    });
+    expect(overlayText()).toContain("Saving your card…");
+    expect(overlayText()).not.toMatch(/payment/i);
+
+    finish({ status: "failed" });
+    await vi.waitFor(() => expect(overlayText()).toBeUndefined());
+    controller.destroy();
+  });
 });

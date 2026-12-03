@@ -169,6 +169,7 @@ export type {
   ExternalBankAccountVerificationStatus,
   FontSource,
   GooglePayButtonElementProps,
+  GooglePaySetupOptions,
   Message,
   OnboardingAppearance,
   OnboardingAppearanceRuleSelector,
@@ -193,6 +194,7 @@ export type {
   WalletContactRequirements,
   WalletCustomerCreateAttributes,
   WalletPostalAddress,
+  WalletRecurringCharge,
 } from "./types";
 export {
   BANK_VERIFICATION_CONFIRM_ERRORS,

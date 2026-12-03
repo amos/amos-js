@@ -14,6 +14,7 @@ import {
   type ConfirmTimeoutResult,
   createMessage,
   type GooglePayButtonElementProps,
+  type GooglePaySetupOptions,
   isBankVerificationConfirmError,
   isConfirmTimeout,
   type Message,
@@ -216,7 +217,7 @@ export function updateGooglePayButton({
   phoneRequired?: boolean;
   shippingAddressRequired?: boolean;
   /** Save the card instead of charging it. */
-  setup?: boolean;
+  setup?: boolean | GooglePaySetupOptions;
 }): void {
   post(iframe, {
     type: "UPDATE_GOOGLE_PAY_BUTTON",

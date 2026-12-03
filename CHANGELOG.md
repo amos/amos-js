@@ -1,5 +1,16 @@
 # @amos.com/amos-js
 
+## 0.18.0
+
+### Minor Changes
+
+- Wallet setup sheets can show what you will charge, and the Apple Pay overlay no longer says "payment" when nothing is charged.
+  
+  - `setup` takes an optional `recurring` charge (`WalletRecurringCharge`: `amount`, `intervalUnit`, `intervalCount`), so the sheet shows it instead of $0.00. Apple Pay: `setup: { paymentDescription, managementURL, recurring }`; Apple lists it as a recurring payment with its interval. Google Pay: `setup: { recurring }` (new `GooglePaySetupOptions`) as well as `setup: true`; Google shows the amount as an estimated total, with no interval. It only changes what the sheet shows: nothing is charged and nothing is scheduled. Embeds that predate it ignore it and show $0.00.
+  - `UPDATE_GOOGLE_PAY_BUTTON.setup` and `updateGooglePayButton({ setup })` accept `GooglePaySetupOptions` as well as `true`.
+  - The Apple Pay waiting overlay follows the button. A button that saves the card says "Finish saving your card in the open Apple Pay window…", "Cancel" and "Saving your card…". A button that charges keeps the payment copy.
+  - README: `update()` compares values before posting, so passing an unchanged value, even as a new object, sends nothing to the iframe.
+
 ## 0.17.0
 
 ### Minor Changes

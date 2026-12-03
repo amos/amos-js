@@ -187,11 +187,13 @@ Do not call `validateForm` from the host in an express flow — create a payment
 
 `customerCreateAttributes` is `WalletCustomerCreateAttributes`, not `CreateCustomerInput`. Nested `billingAddress` / `shippingAddress` use Amos billing field names (`address_line1`, `state`, `postal_code`). `phone` and `shippingAddress` are omitted unless you opted in.
 
-On Safari, Apple Pay uses the native payment sheet. On other browsers, Apple's QR handoff opens in a popup (`pay.apple.com`); while that popup is open, the SDK shows a waiting overlay with **Cancel payment**. After the buyer authorizes, Cancel is removed and the overlay shows **Completing your payment…** until `onConfirm` settles.
+`update()` compares each value with the last one sent, so calling it with an unchanged `amount`, `buttonProps` or `setup` (even a new object with the same contents) posts nothing to the iframe. Callbacks are stored, not sent: the latest `onConfirm` or `onSetup` is the one called when the payer authorizes.
+
+On Safari, Apple Pay uses the native payment sheet. On other browsers, Apple's QR handoff opens in a popup (`pay.apple.com`); while that popup is open, the SDK shows a waiting overlay with **Cancel payment**. After the buyer authorizes, Cancel is removed and the overlay shows **Completing your payment…** until `onConfirm` settles. A button that saves the card says **Finish saving your card…**, **Cancel** and **Saving your card…** instead, because nothing is charged in the sheet.
 
 #### Saving a wallet card without charging it
 
-To save the payer's Apple Pay or Google Pay card for later (a subscription, a pledge, a card on file) pass `setup` and `onSetup` in place of `amount` and `onConfirm`. The sheet shows no final amount, and nothing is charged.
+To save the payer's Apple Pay or Google Pay card for later (a subscription, a pledge, a card on file) pass `setup` and `onSetup` in place of `amount` and `onConfirm`. Nothing is charged in the sheet.
 
 ```ts
 mountAmosGooglePayButton("#google-pay", {
@@ -218,6 +220,28 @@ mountAmosApplePayButton("#apple-pay", {
   },
 });
 ```
+
+By default the sheet shows $0.00. If you will charge the saved card (a $25 monthly gift, say), add `recurring` so the sheet shows that instead:
+
+```ts
+mountAmosGooglePayButton("#google-pay", {
+  // ...
+  setup: { recurring: { amount: "25.00" } },
+});
+
+mountAmosApplePayButton("#apple-pay", {
+  // ...
+  setup: {
+    paymentDescription: "$25 monthly gift to Acme",
+    managementURL: "https://acme.example/account/payment-methods",
+    recurring: { amount: "25.00", intervalUnit: "month" },
+  },
+});
+```
+
+`recurring` is `WalletRecurringCharge`: `amount` (major-currency string), `intervalUnit` (`"day"`, `"month"` or `"year"`, default `"month"`) and `intervalCount` (default `1`). It only changes what the sheet shows. Nothing is charged when the payer authorizes, and Amos doesn't schedule anything from it: create the subscription or charge yourself, as before. Apple shows it as a recurring payment with its interval. Google shows the amount as an estimated total and has no place for the interval, so say how often you charge on your page. Embeds that predate `recurring` ignore it and show $0.00.
+
+To change it, call `update({ setup })` with the new value; the button stays mounted.
 
 A button either charges or saves: pass `amount` and `onConfirm`, or `setup` and `onSetup`, not both. A card authorized in a setup sheet can't be confirmed against a payment intent, and the reverse.
 
@@ -660,7 +684,7 @@ Mount the secure Google Pay button (express checkout) into a container element. 
 - `merchantName` (`string`)
 - Either `amount` and `onConfirm` to charge now, or `setup` and `onSetup` to save the card without charging it.
 - `amount` (`string`) — major-currency decimal string shown in the wallet sheet (e.g. `"50.00"` for $50.00). The iframe converts this to cents in `paymentIntentCreateAttributes.amount`.
-- `setup` (`true`) — save the card instead of charging it. The sheet shows no final amount and only offers cards saved to the payer's Google Account.
+- `setup` (`true | GooglePaySetupOptions`) — save the card instead of charging it. `true` shows $0.00; `{ recurring: { amount } }` shows what you will charge as an estimated total. The sheet only offers cards saved to the payer's Google Account.
 - `onSetup` (`({ customerCreateAttributes, confirmSetup }) => Promise<ConfirmSetupResult>`) — called when the payer authorizes a setup sheet. Create a setup intent on your server, then `return confirmSetup(token)`.
 - `onConfirm` (`({ paymentIntentCreateAttributes, customerCreateAttributes, confirmPayment }) => Promise<ConfirmPaymentResult>`) — called when the buyer authorizes in the wallet sheet. Create a payment intent on your server, then `return confirmPayment(token)`. `customerCreateAttributes` is `WalletCustomerCreateAttributes`, not `CreateCustomerInput` — map it on your server. Nested `billingAddress` / `shippingAddress` use Amos billing field names (`address_line1`, `state`, `postal_code`). `phone` and `shippingAddress` are omitted unless you passed `phoneRequired` / `shippingAddressRequired`.
 
@@ -692,7 +716,7 @@ The wallet iframe is flush with its mount container (zero margin) and uses an ex
 
 ### `mountAmosApplePayButton(container, options)`
 
-Mount the secure Apple Pay button (express checkout). Same required options and return shape as `mountAmosGooglePayButton`, except that `setup` is `ApplePaySetupOptions` (`{ paymentDescription: string; managementURL: string }`, both required by Apple) instead of `true`. A button-shaped skeleton with an opaque background is shown immediately. The iframe stays at opacity 1 with an explicit pixel width and height, and is `inert`, until appearance is applied, or for 1.5s after the postMessage handshake starts (`IFRAME_READY`) if appearance never acks.
+Mount the secure Apple Pay button (express checkout). Same required options and return shape as `mountAmosGooglePayButton`, except that `setup` is `ApplePaySetupOptions` (`{ paymentDescription: string; managementURL: string; recurring?: WalletRecurringCharge }`; Apple requires the first two) instead of `true | GooglePaySetupOptions`. A button-shaped skeleton with an opaque background is shown immediately. The iframe stays at opacity 1 with an explicit pixel width and height, and is `inert`, until appearance is applied, or for 1.5s after the postMessage handshake starts (`IFRAME_READY`) if appearance never acks.
 
 **Optional options:**
 
