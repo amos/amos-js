@@ -2,9 +2,27 @@ const OVERLAY_ATTRIBUTE = "data-amos-apple-pay-waiting";
 const CANCEL_ATTRIBUTE = "data-amos-apple-pay-waiting-cancel";
 const TITLE_ID = "amos-apple-pay-waiting-title";
 
-const WAITING_COPY =
-  "Complete your payment in the open Apple Pay window, or close Apple Pay to continue paying another way.";
-const COMPLETING_COPY = "Completing your payment…";
+/** Charging now, or saving the card for later (`setup`). */
+export type ApplePayWaitingMode = "payment" | "setup";
+
+const COPY: Record<
+  ApplePayWaitingMode,
+  { waiting: string; completing: string; cancel: string }
+> = {
+  payment: {
+    waiting:
+      "Complete your payment in the open Apple Pay window, or close Apple Pay to continue paying another way.",
+    completing: "Completing your payment…",
+    cancel: "Cancel payment",
+  },
+  // Nothing is charged in the sheet, so the copy must not say "payment".
+  setup: {
+    waiting:
+      "Finish saving your card in the open Apple Pay window, or close Apple Pay to continue another way.",
+    completing: "Saving your card…",
+    cancel: "Cancel",
+  },
+};
 
 /**
  * Create (or return existing) full-viewport waiting UI on the host page while
@@ -12,8 +30,10 @@ const COMPLETING_COPY = "Completing your payment…";
  */
 export function showApplePayWaitingOverlay({
   onCancel,
+  mode = "payment",
 }: {
   onCancel: () => void;
+  mode?: ApplePayWaitingMode;
 }): HTMLElement {
   const existing = document.querySelector<HTMLElement>(
     `[${OVERLAY_ATTRIBUTE}]`,
@@ -23,7 +43,7 @@ export function showApplePayWaitingOverlay({
   }
 
   const root = document.createElement("div");
-  root.setAttribute(OVERLAY_ATTRIBUTE, "true");
+  root.setAttribute(OVERLAY_ATTRIBUTE, mode);
   root.setAttribute("role", "dialog");
   root.setAttribute("aria-modal", "true");
   root.setAttribute("aria-labelledby", TITLE_ID);
@@ -77,12 +97,12 @@ export function showApplePayWaitingOverlay({
     lineHeight: "1.45",
     color: "#1a1a1a",
   } satisfies Partial<CSSStyleDeclaration>);
-  title.textContent = WAITING_COPY;
+  title.textContent = COPY[mode].waiting;
 
   const cancel = document.createElement("button");
   cancel.type = "button";
   cancel.setAttribute(CANCEL_ATTRIBUTE, "true");
-  cancel.textContent = "Cancel payment";
+  cancel.textContent = COPY[mode].cancel;
   Object.assign(cancel.style, {
     display: "block",
     width: "100%",
@@ -104,7 +124,8 @@ export function showApplePayWaitingOverlay({
 }
 
 /**
- * Sheet already authorized; hide Cancel so the donor cannot double-pay.
+ * Sheet already authorized; hide Cancel so the payer cannot double-pay.
+ * Keeps the mode the overlay was shown with.
  * No-op if the overlay is not on the page.
  */
 export function setApplePayWaitingOverlayCompleting(): void {
@@ -113,8 +134,10 @@ export function setApplePayWaitingOverlayCompleting(): void {
     return;
   }
   const title = root.querySelector(`#${TITLE_ID}`);
+  const mode: ApplePayWaitingMode =
+    root.getAttribute(OVERLAY_ATTRIBUTE) === "setup" ? "setup" : "payment";
   if (title) {
-    title.textContent = COMPLETING_COPY;
+    title.textContent = COPY[mode].completing;
   }
   root.querySelector(`[${CANCEL_ATTRIBUTE}]`)?.remove();
 }

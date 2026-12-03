@@ -167,8 +167,11 @@ export function attachWalletButtonListeners<TButtonProps, TSetup>(
   wallet: {
     /** Post this wallet's button message. */
     sendButton: (button: WalletButton<TButtonProps, TSetup>) => void;
-    /** Messages only this wallet handles. */
-    onMessage?: (message: Message) => void;
+    /** Messages only this wallet handles, with the options as they are now. */
+    onMessage?: (
+      message: Message,
+      current: WalletButtonUpdate<TButtonProps, TSetup>,
+    ) => void;
     /** The buyer authorized and `onConfirm` or `onSetup` is about to run. */
     onConfirmStart?: () => void;
     /** `onConfirm` or `onSetup` settled, either way. */
@@ -281,7 +284,7 @@ export function attachWalletButtonListeners<TButtonProps, TSetup>(
       }
 
       default:
-        wallet.onMessage?.(event.data);
+        wallet.onMessage?.(event.data, current);
     }
   }
 

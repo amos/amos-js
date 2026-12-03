@@ -293,6 +293,46 @@ export type ApplePaySetupOptions = {
    * saved payment method. Apple links to it from the payer's Wallet.
    */
   managementURL: string;
+  /**
+   * What you will charge the saved card, so the sheet shows it instead of
+   * $0.00. Apple lists it as a recurring payment with its interval. An
+   * embed that predates this field ignores it and shows $0.00.
+   */
+  recurring?: WalletRecurringCharge;
+};
+
+/**
+ * What to show in a Google Pay setup sheet. Pass as `setup` to the Google
+ * Pay button, or pass `setup: true` to show $0.00.
+ */
+export type GooglePaySetupOptions = {
+  /**
+   * What you will charge the saved card, so the sheet shows it instead of
+   * $0.00. Google shows the amount as an estimated total; it has no place
+   * for the interval, so say how often you charge on your page. An embed
+   * that predates this field ignores it and shows $0.00.
+   */
+  recurring?: WalletRecurringCharge;
+};
+
+/**
+ * A charge you will make on a card saved through a wallet setup sheet.
+ * The sheet only shows it: nothing is charged when the payer authorizes,
+ * and Amos does not schedule anything from it.
+ */
+export type WalletRecurringCharge = {
+  /** Major-currency decimal string, e.g. `"25.00"` for $25.00. */
+  amount: string;
+  /**
+   * How often the charge repeats.
+   * @default "month"
+   */
+  intervalUnit?: "day" | "month" | "year";
+  /**
+   * How many `intervalUnit`s between charges.
+   * @default 1
+   */
+  intervalCount?: number;
 };
 
 /**
@@ -1213,9 +1253,10 @@ export type Message = EmbedIframeName &
         shippingAddressRequired?: boolean;
         /**
          * Save the card instead of charging it. Omit for a payment sheet.
-         * An embed that predates wallet setup ignores this.
+         * An embed that predates wallet setup ignores this. An embed that
+         * predates `recurring` treats any object as `true`.
          */
-        setup?: boolean;
+        setup?: boolean | GooglePaySetupOptions;
       }
     | {
         /**

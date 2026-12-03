@@ -4,7 +4,10 @@ import type { components } from "@amos.com/node";
 import { embedIframeSearchParams } from "./embed-src";
 import { getEmbedOrigin } from "./jwt";
 import { updateGooglePayButton } from "./messaging";
-import type { GooglePayButtonElementProps } from "./types";
+import type {
+  GooglePayButtonElementProps,
+  GooglePaySetupOptions,
+} from "./types";
 import {
   attachWalletButtonListeners,
   type WalletButtonListenerOptions,
@@ -35,13 +38,15 @@ export function getGooglePayButtonInitialHeight(): string {
  * `style.width`.
  *
  * Pass `amount` and `onConfirm` to charge now. To save the card instead,
- * pass `setup: true` and `onSetup`. A setup sheet only offers cards saved
- * to the payer's Google Account, because a card that exists only on a
- * device can't be charged again later.
+ * pass `setup` and `onSetup`. `setup: true` shows $0.00;
+ * `setup: { recurring: { amount: "25.00" } }` shows what you will charge
+ * ({@link GooglePaySetupOptions}). A setup sheet only offers cards saved to
+ * the payer's Google Account, because a card that exists only on a device
+ * can't be charged again later.
  */
 export type GooglePayButtonListenerOptions = WalletButtonListenerOptions<
   GooglePayButtonElementProps,
-  true
+  true | GooglePaySetupOptions
 >;
 
 /**
@@ -57,7 +62,10 @@ export type GooglePayButtonController = {
    * Pay button or change sheet contact fields.
    */
   update: (
-    patch: WalletButtonUpdate<GooglePayButtonElementProps, true>,
+    patch: WalletButtonUpdate<
+      GooglePayButtonElementProps,
+      true | GooglePaySetupOptions
+    >,
   ) => void;
   /**
    * Detach the iframe message listener.

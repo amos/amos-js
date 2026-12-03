@@ -36,7 +36,8 @@ export function getApplePayButtonInitialHeight(): string {
  *
  * Pass `amount` and `onConfirm` to charge now. To save the card instead,
  * pass `setup` ({@link ApplePaySetupOptions}: the description and
- * management URL Apple requires) and `onSetup`. A setup sheet asks Apple
+ * management URL Apple requires, and optionally the `recurring` charge to
+ * show in place of $0.00) and `onSetup`. A setup sheet asks Apple
  * for a merchant token, which can be charged again; it needs Apple Pay JS
  * version 14 (iOS 16, macOS 13), and the button does not appear on older
  * devices.
@@ -104,9 +105,10 @@ export function attachApplePayButtonListeners(
         setup,
       });
     },
-    onMessage: (message) => {
+    onMessage: (message, current) => {
       if (message.type === "APPLE_PAY_WINDOW_OPEN") {
         showApplePayWaitingOverlay({
+          mode: current.setup === undefined ? "payment" : "setup",
           onCancel: () => {
             post(iframe, { type: "APPLE_PAY_CANCEL" });
             hideApplePayWaitingOverlay();
