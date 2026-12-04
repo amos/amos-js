@@ -1,6 +1,9 @@
 import type { components } from "@amos.com/node";
 import { appearanceWithDefaults } from "./appearance-defaults";
-import { armIframeHandshakeReload } from "./handshake-reload";
+import {
+  armIframeHandshakeReload,
+  type IframeLoadErrorEvent,
+} from "./handshake-reload";
 import { isMessageFromEmbedIframe } from "./iframe-message";
 import {
   confirmPayment,
@@ -111,6 +114,13 @@ type WalletButtonSharedOptions<TButtonProps> = WalletContactRequirements & {
    * Called when the iframe posts `IFRAME_READY` (embed JS is running).
    */
   onIframeReady?: () => void;
+  /**
+   * Called once if the iframe has not posted `IFRAME_READY` within
+   * `IFRAME_LOAD_TIMEOUT_MS` (15 s) of mount, usually because its origin is
+   * blocked on this device or network. Report it from the host page and
+   * tell the customer the payment fields could not load.
+   */
+  onLoadError?: (event: IframeLoadErrorEvent) => void;
 };
 
 /**
@@ -188,6 +198,7 @@ export function attachWalletButtonListeners<TButtonProps, TSetup>(
     onBeforeReload: () => {
       ready = false;
     },
+    onLoadError: (event) => current.onLoadError?.(event),
   });
 
   function pushChanged(): void {
