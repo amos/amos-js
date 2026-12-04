@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { IFRAME_LOAD_TIMEOUT_MS } from "./handshake-reload";
 import {
   mountAmosBitcoinCheckout,
   mountAmosCreditCardPaymentMethodForm,
@@ -376,6 +377,69 @@ describe("skipping sends that repeat the last one", () => {
       defaultValues: { cardholderName: "Grace Hopper" },
     });
 
+    controller.destroy();
+  });
+
+  test("the card form reports an iframe that never becomes ready", () => {
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const onLoadError = vi.fn();
+    const controller = mountAmosCreditCardPaymentMethodForm(host, {
+      renderToken: RENDER_TOKEN,
+      onLoadError,
+    });
+
+    vi.advanceTimersByTime(IFRAME_LOAD_TIMEOUT_MS);
+
+    expect(onLoadError).toHaveBeenCalledOnce();
+    expect(onLoadError).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "timeout", loaded: false }),
+    );
+    controller.destroy();
+  });
+
+  test("the card form takes a new onLoadError from update and stays quiet once ready", () => {
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const first = vi.fn();
+    const second = vi.fn();
+    const blocked = mountAmosCreditCardPaymentMethodForm(host, {
+      renderToken: RENDER_TOKEN,
+      onLoadError: first,
+    });
+    blocked.update({ onLoadError: second });
+    const ready = mountAmosCreditCardPaymentMethodForm(
+      document.body.appendChild(document.createElement("div")),
+      { renderToken: RENDER_TOKEN, onLoadError: first },
+    );
+    postFromIframe(ready.iframe, { type: "IFRAME_READY" });
+
+    vi.advanceTimersByTime(IFRAME_LOAD_TIMEOUT_MS);
+
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledOnce();
+    blocked.destroy();
+    ready.destroy();
+  });
+
+  test("a wallet button reports an iframe that never becomes ready", () => {
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const onLoadError = vi.fn();
+    const controller = mountAmosGooglePayButton(host, {
+      renderToken: RENDER_TOKEN,
+      amount: "10.00",
+      merchantName: "Amos",
+      onConfirm: () => Promise.resolve({ status: "failed" }),
+      onLoadError,
+    });
+
+    vi.advanceTimersByTime(IFRAME_LOAD_TIMEOUT_MS);
+
+    expect(onLoadError).toHaveBeenCalledOnce();
     controller.destroy();
   });
 

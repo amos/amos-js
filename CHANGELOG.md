@@ -1,5 +1,18 @@
 # @amos.com/amos-js
 
+## 0.19.0
+
+### Minor Changes
+
+- Tell the host page when payment fields never load.
+  
+  - Card, bank, Google Pay and Apple Pay mounts (and `attachPaymentMethodFormListeners`, `attachGooglePayButtonListeners`, `attachApplePayButtonListeners`) take `onLoadError(event)`. It is called once if the iframe has not posted `IFRAME_READY` within `IFRAME_LOAD_TIMEOUT_MS` (15 seconds) of mount.
+  - `event` is `IframeLoadErrorEvent`: `{ reason: "timeout", loaded, reloaded, elapsedMs, origin }`. `loaded: false` means the iframe request never finished; `loaded: true` means something other than the embed loaded, such as a block page.
+  
+  When the iframe's origin is blocked on the device or network (iOS Content & Privacy Restrictions, a work firewall, a content blocker), the embed's own error reporting never runs, so only the host page can see the failure. Report it from there and tell the customer the payment fields could not load.
+  
+  Mounts without `onLoadError` are unchanged. The one-time `amosReload` retry still happens first.
+
 ## 0.18.0
 
 ### Minor Changes

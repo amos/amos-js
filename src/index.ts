@@ -71,6 +71,8 @@ export {
   getGooglePayButtonInitialHeight,
   getGooglePayButtonSrc,
 } from "./google-pay";
+export type { IframeLoadErrorEvent } from "./handshake-reload";
+export { IFRAME_LOAD_TIMEOUT_MS } from "./handshake-reload";
 export { isMessageFromEmbedIframe } from "./iframe-message";
 export { decodeJwt, getEmbedOrigin } from "./jwt";
 export {

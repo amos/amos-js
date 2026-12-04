@@ -1,6 +1,9 @@
 import { appearanceWithDefaults } from "./appearance-defaults";
 import { embedIframeSearchParams } from "./embed-src";
-import { armIframeHandshakeReload } from "./handshake-reload";
+import {
+  armIframeHandshakeReload,
+  type IframeLoadErrorEvent,
+} from "./handshake-reload";
 import { isMessageFromEmbedIframe } from "./iframe-message";
 import { getEmbedOrigin } from "./jwt";
 import {
@@ -163,6 +166,13 @@ export type PaymentMethodFormListenerOptions = {
    */
   onIframeReady?: () => void;
   /**
+   * Called once if the iframe has not posted `IFRAME_READY` within
+   * `IFRAME_LOAD_TIMEOUT_MS` (15 s) of mount, usually because its origin is
+   * blocked on this device or network. Report it from the host page and
+   * tell the customer the payment fields could not load.
+   */
+  onLoadError?: (event: IframeLoadErrorEvent) => void;
+  /**
    * Called when card/bank form validity changes. `isValid` is true
    * when all required fields are present and valid. Does not include
    * PCI data. Use this to enable or disable a host checkout button.
@@ -276,6 +286,7 @@ export function attachPaymentMethodFormListeners(
     onBeforeReload: () => {
       ready = false;
     },
+    onLoadError: (event) => current.onLoadError?.(event),
   });
 
   function sendAppearance(initial: boolean): void {
