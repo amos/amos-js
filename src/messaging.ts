@@ -12,11 +12,13 @@ import {
   type ConfirmPaymentResult,
   type ConfirmSetupResult,
   type ConfirmTimeoutResult,
+  type ConfirmTokenExpiredResult,
   createMessage,
   type GooglePayButtonElementProps,
   type GooglePaySetupOptions,
   isBankVerificationConfirmError,
   isConfirmTimeout,
+  isConfirmTokenExpired,
   type Message,
   type PaymentMethodFormDefaultValues,
   type PaymentMethodFormField,
@@ -337,6 +339,7 @@ type ConfirmationResult = Extract<
 type ConfirmOutcome<TIntent> =
   | { status: "succeeded"; intent: TIntent }
   | { status: "timeout" }
+  | { status: "token_expired" }
   | {
       status: "failed";
       error?: BankVerificationConfirmError;
@@ -348,12 +351,17 @@ const CONFIRM_TIMEOUT_RESULT: ConfirmTimeoutResult = {
   error: "timeout",
 };
 
+const CONFIRM_TOKEN_EXPIRED_RESULT: ConfirmTokenExpiredResult = {
+  status: "failed",
+  error: "token_expired",
+};
+
 /**
  * Read the iframe's confirm result for one kind of intent.
  *
  * No result at all is a timeout. A success without its intent is a
- * failure. Only a timeout or a known bank verification `error` is kept;
- * any other `error` string is dropped.
+ * failure. Only a timeout, an expired token or a known bank verification
+ * `error` is kept; any other `error` string is dropped.
  */
 function toConfirmOutcome<TIntent>(
   result: ConfirmationResult | undefined,
@@ -361,6 +369,9 @@ function toConfirmOutcome<TIntent>(
 ): ConfirmOutcome<TIntent> {
   if (!result || isConfirmTimeout(result)) {
     return { status: "timeout" };
+  }
+  if (isConfirmTokenExpired(result)) {
+    return { status: "token_expired" };
   }
 
   const intent = readIntent(result);
@@ -437,6 +448,8 @@ function confirmIntent<TIntent>({
  * `CONFIRMATION_RESULT` within {@link CONFIRM_TIMEOUT_MS} (15s; embed
  * `/confirm` aborts at 10s). A timeout is not a decline — the charge
  * may still settle; do not retry as a new payment.
+ * `{ status: "failed", error: "token_expired" }` means the embed token
+ * expired first and nothing was charged: confirm again with a new token.
  * Capture may still finish asynchronously.
  */
 export function confirmPayment({
@@ -468,6 +481,9 @@ export function confirmPayment({
   }).then((outcome): ConfirmPaymentResult => {
     if (outcome.status === "timeout") {
       return CONFIRM_TIMEOUT_RESULT;
+    }
+    if (outcome.status === "token_expired") {
+      return CONFIRM_TOKEN_EXPIRED_RESULT;
     }
     if (outcome.status === "succeeded") {
       return { status: "succeeded", paymentIntent: outcome.intent };
@@ -528,6 +544,9 @@ export function confirmSetup({
   }).then((outcome): ConfirmSetupResult => {
     if (outcome.status === "timeout") {
       return CONFIRM_TIMEOUT_RESULT;
+    }
+    if (outcome.status === "token_expired") {
+      return CONFIRM_TOKEN_EXPIRED_RESULT;
     }
     if (outcome.status === "succeeded") {
       return { status: "succeeded", setupIntent: outcome.intent };

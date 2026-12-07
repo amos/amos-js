@@ -1,5 +1,17 @@
 # @amos.com/amos-js
 
+## 0.20.0
+
+### Minor Changes
+
+- Tell the host page when a confirm failed because the embed token expired.
+  
+  - `confirmPayment`, `confirmSetup` and `confirmBitcoinPayment` can resolve `{ status: "failed", error: "token_expired" }`. The customer took longer to pay than the embed token lasts, and the API refused it. Nothing was charged or saved.
+  - `isConfirmTokenExpired(result)` detects it. Get a new embed token from your server and confirm again. This is the opposite of a `timeout`, which is uncertain and must not be retried as a new payment.
+  - New exports: `CONFIRM_TOKEN_EXPIRED_ERROR`, `ConfirmTokenExpiredError`, `ConfirmTokenExpiredResult`, `isConfirmTokenExpired`.
+  
+  Embeds that predate it post a bare `{ status: "failed" }` for an expired token, as before, so nothing changes until the embed sends the new error.
+
 ## 0.19.0
 
 ### Minor Changes

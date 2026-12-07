@@ -125,6 +125,20 @@ export type ConfirmTimeoutResult = {
 };
 
 /**
+ * The embed token expired before the confirm reached the API: the customer
+ * took longer to pay than the token lasts. Nothing was charged or saved.
+ * Get a new embed token from your server and confirm again.
+ */
+export const CONFIRM_TOKEN_EXPIRED_ERROR = "token_expired" as const;
+
+export type ConfirmTokenExpiredError = typeof CONFIRM_TOKEN_EXPIRED_ERROR;
+
+export type ConfirmTokenExpiredResult = {
+  status: "failed";
+  error: ConfirmTokenExpiredError;
+};
+
+/**
  * Dead-iframe backstop for `confirmPayment` / `confirmSetup`.
  *
  * Embed aborts hung `/confirm` at 10s and posts
@@ -144,6 +158,11 @@ export const CONFIRM_TIMEOUT_MS = 15_000;
  * `{ status: "failed", error: "timeout" }` means the iframe did not
  * post `CONFIRMATION_RESULT` within {@link CONFIRM_TIMEOUT_MS}, or
  * posted a `/confirm` abort. That is uncertain, not a decline.
+ *
+ * `{ status: "failed", error: "token_expired" }` means the embed token
+ * expired before the confirm. Nothing was charged: get a new token from
+ * your server and confirm again. Embeds that predate it post a bare
+ * `{ status: "failed" }` instead.
  */
 export type ConfirmPaymentResult =
   | {
@@ -151,6 +170,7 @@ export type ConfirmPaymentResult =
       paymentIntent: components["schemas"]["PaymentIntent"];
     }
   | ConfirmTimeoutResult
+  | ConfirmTokenExpiredResult
   | {
       status: "failed";
       error: BankVerificationConfirmError;
@@ -177,6 +197,8 @@ export type BitcoinCheckoutExpiredError = typeof BITCOIN_CHECKOUT_EXPIRED_ERROR;
  * `{ status: "failed", error: "timeout" }` means the iframe did not
  * answer. That is uncertain, not a decline: the payer may still pay.
  * A bare `{ status: "failed" }` means the checkout could not start.
+ * `{ status: "failed", error: "token_expired" }` means it could not start
+ * because the embed token had expired: confirm again with a new one.
  *
  * This is not settlement proof. Record the payment from the
  * `payment_intent.succeeded` webhook or by retrieving the intent.
@@ -187,6 +209,7 @@ export type ConfirmBitcoinPaymentResult =
       paymentIntent: components["schemas"]["PaymentIntent"];
     }
   | ConfirmTimeoutResult
+  | ConfirmTokenExpiredResult
   | {
       status: "failed";
       error: BitcoinCheckoutExpiredError;
@@ -212,7 +235,8 @@ export type BitcoinCheckoutStartedEvent = {
  * confirm API returned a body (success or failure).
  *
  * `{ status: "failed", error: "timeout" }` is the same uncertain
- * confirm as on {@link ConfirmPaymentResult}.
+ * confirm as on {@link ConfirmPaymentResult}, and
+ * `{ status: "failed", error: "token_expired" }` the same expired token.
  */
 export type ConfirmSetupResult =
   | {
@@ -220,6 +244,7 @@ export type ConfirmSetupResult =
       setupIntent: components["schemas"]["SetupIntent"];
     }
   | ConfirmTimeoutResult
+  | ConfirmTokenExpiredResult
   | {
       status: "failed";
       error: BankVerificationConfirmError;
@@ -243,6 +268,25 @@ export function isConfirmTimeout(
     result?.status === "failed" &&
     "error" in result &&
     result.error === CONFIRM_TIMEOUT_ERROR
+  );
+}
+
+/**
+ * True when confirm failed because the embed token had expired. Nothing was
+ * charged or saved, so it is safe to confirm again with a new token.
+ */
+export function isConfirmTokenExpired(
+  result:
+    | ConfirmPaymentResult
+    | ConfirmSetupResult
+    | ConfirmBitcoinPaymentResult
+    | null
+    | undefined,
+): result is ConfirmTokenExpiredResult {
+  return (
+    result?.status === "failed" &&
+    "error" in result &&
+    result.error === CONFIRM_TOKEN_EXPIRED_ERROR
   );
 }
 

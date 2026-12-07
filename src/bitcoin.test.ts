@@ -122,6 +122,21 @@ describe("confirmBitcoinPayment", () => {
     });
   });
 
+  test("resolves token_expired when the embed token expired before the checkout", async () => {
+    const { iframe, fromIframe } = setup();
+
+    const result = confirmBitcoinPayment({ iframe, token: EMBED_TOKEN });
+    fromIframe({
+      type: "CONFIRMATION_RESULT",
+      result: { status: "failed", error: "token_expired" },
+    });
+
+    await expect(result).resolves.toEqual({
+      status: "failed",
+      error: "token_expired",
+    });
+  });
+
   test("resolves a plain failure when the checkout could not start", async () => {
     const { iframe, fromIframe } = setup();
 

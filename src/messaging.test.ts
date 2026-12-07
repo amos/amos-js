@@ -6,6 +6,7 @@ import {
   confirmPayment,
   confirmSetup,
   isConfirmTimeout,
+  isConfirmTokenExpired,
   validateForm,
 } from "./index";
 import { createMessage } from "./types";
@@ -124,6 +125,63 @@ describe("confirmPayment timeout", () => {
         paymentIntent: paymentIntent as never,
       }),
     ).toBe(false);
+  });
+});
+
+describe("confirm with an expired embed token", () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  test("isConfirmTokenExpired is true only for failed + error token_expired", () => {
+    expect(
+      isConfirmTokenExpired({ status: "failed", error: "token_expired" }),
+    ).toBe(true);
+    expect(isConfirmTokenExpired({ status: "failed", error: "timeout" })).toBe(
+      false,
+    );
+    expect(isConfirmTokenExpired({ status: "failed" })).toBe(false);
+    expect(isConfirmTokenExpired(undefined)).toBe(false);
+  });
+
+  test("confirmPayment forwards it, and it is not a timeout", async () => {
+    const iframe = embedIframe();
+    const pending = confirmPayment({
+      iframe,
+      token: unsignedJwt({ payment_intent_id: "pi_1" }),
+    });
+    postFromIframe(iframe, { status: "failed", error: "token_expired" });
+
+    const result = await pending;
+    expect(result).toEqual({ status: "failed", error: "token_expired" });
+    expect(isConfirmTokenExpired(result)).toBe(true);
+    expect(isConfirmTimeout(result)).toBe(false);
+  });
+
+  test("confirmSetup forwards it", async () => {
+    const iframe = embedIframe();
+    const pending = confirmSetup({
+      iframe,
+      token: unsignedJwt({ setup_intent_id: "seti_1" }),
+    });
+    postFromIframe(iframe, { status: "failed", error: "token_expired" });
+    await expect(pending).resolves.toEqual({
+      status: "failed",
+      error: "token_expired",
+    });
+  });
+
+  test("still drops an error string it does not know", async () => {
+    const iframe = embedIframe();
+    const pending = confirmPayment({
+      iframe,
+      token: unsignedJwt({ payment_intent_id: "pi_1" }),
+    });
+    postFromIframe(iframe, {
+      status: "failed",
+      error: "something_new",
+    } as never);
+    await expect(pending).resolves.toEqual({ status: "failed" });
   });
 });
 

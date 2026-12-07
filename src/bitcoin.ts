@@ -10,6 +10,7 @@ import {
   type BitcoinCheckoutStartedEvent,
   CONFIRM_TIMEOUT_ERROR,
   CONFIRM_TIMEOUT_MS,
+  CONFIRM_TOKEN_EXPIRED_ERROR,
   type ConfirmBitcoinPaymentResult,
   type Message,
 } from "./types";
@@ -160,6 +161,9 @@ function toBitcoinResult(
   const error = "error" in result ? result.error : undefined;
   if (error === CONFIRM_TIMEOUT_ERROR) {
     return TIMEOUT_RESULT;
+  }
+  if (error === CONFIRM_TOKEN_EXPIRED_ERROR) {
+    return { status: "failed", error };
   }
   return {
     status: "failed",
